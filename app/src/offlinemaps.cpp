@@ -67,7 +67,7 @@ public:
     int maxRetries = 4;
 
 private:
-    void tileTaskCallback(std::shared_ptr<TileTask> _task);
+    void tileTaskCallback(std::shared_ptr<DataTask> _task);
 
     int offlineId;
     int srcMaxZoom;
@@ -158,7 +158,9 @@ OfflineDownloader::OfflineDownloader(const OfflineMapInfo& ofl, const OfflineSou
   // TileSource shared_ptr is needed for thread synchronization in DataSources
   tileSource = std::make_shared<TileSource>(name, std::move(mbtiles), TileSource::ZoomOptions());
   tileSource->setFormat(src.info.format);
-  scenePrana = std::make_shared<Tangram::ScenePrana>(nullptr);
+  // DataSources only call back while their ScenePrana is alive
+  scenePrana = std::make_shared<Tangram::ScenePrana>();
+  tileSource->setScenePrana(scenePrana);
   // if zoomed past srcMaxZoom, download tiles at srcMaxZoom
   for(int z = std::min(ofl.zoom, srcMaxZoom); z <= srcMaxZoom; ++z) {
     TileID tile00 = lngLatTile(ofl.lngLat00, z);
@@ -199,21 +201,20 @@ bool OfflineDownloader::fetchNextTile(int maxPending)
 {
   std::unique_lock<std::mutex> lock(m_mutexQueue);
   if(m_queued.empty() || int(m_pending.size()) >= maxPending) return false;
-  auto task = std::make_shared<BinaryTileTask>(m_queued.front(), tileSource.get());
-  task->setScenePrana(scenePrana);
+  auto task = std::make_shared<DataTask>(m_queued.front(), tileSource.get());
   // prevent redundant write to offline_tiles table if importing from mbtiles file
   bool needdata = !searchData.empty() && task->tileId().z == srcMaxZoom;
   task->offlineId = mbTiles->next ? (needdata ? -offlineId : offlineId) : 0;
   m_pending.push_back(m_queued.front());
   m_queued.pop_front();
   lock.unlock();
-  TileTaskCb cb{[this](std::shared_ptr<TileTask> _task) { tileTaskCallback(_task); }};
+  DataTaskCb cb{[this](std::shared_ptr<DataTask> _task) { tileTaskCallback(_task); }};
   mbTiles->loadTileData(task, cb);
   LOGD("%s: requested download of offline tile %s", name.c_str(), task->tileId().toString().c_str());
   return true;
 }
 
-void OfflineDownloader::tileTaskCallback(std::shared_ptr<TileTask> task)
+void OfflineDownloader::tileTaskCallback(std::shared_ptr<DataTask> task)
 {
   std::unique_lock<std::mutex> lock(m_mutexQueue);
   TileID tileId = task->tileId();
@@ -663,7 +664,7 @@ static void indexImportedTiles(SQLiteDB& tileDB, int offlineId, const YAML::Node
     const int length = sqlite3_column_bytes(stmt, 0);
     const int x = sqlite3_column_int(stmt, 1);
     const int y = sqlite3_column_int(stmt, 2);
-    BinaryTileTask task(TileID(x, (1 << idxzoom) - 1 - y, idxzoom), nullptr);
+    DataTask task(TileID(x, (1 << idxzoom) - 1 - y, idxzoom), nullptr);
     task.rawTileData = std::make_shared<std::vector<char>>();
     auto& _data = *task.rawTileData;
     if(Tangram::zlib_inflate(blob, length, _data) != 0) {

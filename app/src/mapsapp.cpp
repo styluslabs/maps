@@ -1232,12 +1232,11 @@ double MapsApp::getElevation(LngLat pos, std::function<void(double)> callback, b
   if(!callback) return 0;
   // do not use RasterSource::createTask() since we already checked RasterSource cache
   TileID tileId = lngLatTile(pos, elevSrc->maxZoom());
-  auto task = std::make_shared<BinaryTileTask>(tileId, elevSrc.get());
-  task->setScenePrana(map->getScene()->prana());
-  elevSrc->loadTileData(task, {[=](std::shared_ptr<TileTask> _task) {
+  auto task = std::make_shared<DataTask>(tileId, elevSrc.get());
+  elevSrc->loadTileData(task, {[=](std::shared_ptr<DataTask> _task) {
     runOnMainThread([=](){
       if(_task->hasData()) {
-        auto& data = *static_cast<BinaryTileTask*>(_task.get())->rawTileData;
+        auto& data = *_task.get()->rawTileData;
         auto tex = std::make_unique<Texture>(TextureOptions(), false);
         if(tex->loadImageFromMemory((const uint8_t*)data.data(), data.size())) {
           cachedElevTex->texture = std::move(tex);
@@ -1280,7 +1279,7 @@ void MapsApp::dumpTileContents(float x, float y)
   double lng, lat;
   map->screenPositionToLngLat(x, y, &lng, &lat);
 
-  TileTaskCb cb{[](std::shared_ptr<TileTask> task) {
+  DataTaskCb cb{[](std::shared_ptr<DataTask> task) {
     if(!task->hasData() || !task->source()) return;
     TileID id = task->tileId();
     std::string filename = baseDir + ::fstring("dump_%s_%d_%d_%d.json", task->source()->name().c_str(), id.z, id.x, id.y);
@@ -1312,7 +1311,7 @@ void MapsApp::dumpTileContents(float x, float y)
       layerstr.push_back("\"" + layer.name + "\": [\n  " + joinStr(featstr, ",\n  ") + "\n]");
     }
     fout << "{" << joinStr(layerstr, ",\n\n") << "}";
-    size_t nbytes = static_cast<const BinaryTileTask&>(*task).rawTileData->size();
+    size_t nbytes = (*task).rawTileData->size();
     LOGW("Tile dumped to %s (%llu bytes unzipped, %llu features, %llu points)", filename.c_str(), nbytes, totfeats, totpts);
   }};
 
@@ -1322,8 +1321,7 @@ void MapsApp::dumpTileContents(float x, float y)
       TileID tileId = lngLatTile(LngLat(lng, lat), int(map->getZoom()));
       while(tileId.z > src->maxZoom())
         tileId = tileId.getParent();
-      auto task = std::make_shared<BinaryTileTask>(tileId, src.get());
-      task->setScenePrana(map->getScene()->prana());
+      auto task = std::make_shared<DataTask>(tileId, src.get());
       src->loadTileData(task, cb);
     }
   }

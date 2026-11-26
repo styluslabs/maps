@@ -34,7 +34,7 @@ public:
 };
 static DummyStyleContext dummyStyleContext;
 
-static void processTileData(TileTask* task, sqlite3_stmt* stmt, const std::vector<SearchData>& searchData)
+static void processTileData(DataTask* task, sqlite3_stmt* stmt, const std::vector<SearchData>& searchData)
 {
   using namespace Tangram;
   auto tileData = task->source() ? task->source()->parse(*task) : Mvt::parseTile(*task, 0);
@@ -74,7 +74,7 @@ static void processTileData(TileTask* task, sqlite3_stmt* stmt, const std::vecto
   }
 }
 
-void MapsSearch::indexTileData(TileTask* task, int mapId, const std::vector<SearchData>& searchData)
+void MapsSearch::indexTileData(DataTask* task, int mapId, const std::vector<SearchData>& searchData)
 {
   auto tileId = task->tileId();
   int64_t packedId = packTileId(tileId), cnt = -1;

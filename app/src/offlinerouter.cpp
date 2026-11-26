@@ -1104,14 +1104,13 @@ RouteResult Router::route(Mode mode, const std::vector<std::pair<double,double>>
 
 // load tile through scene's TileSource (memory cache, mbtiles cache, network), blocking calling thread; TileSource
 //  calls back on failure too, except if task is canceled or Scene is deleted, so we also poll canceled()
-static std::string loadTileSync(Tangram::TileSource& src, const std::weak_ptr<Tangram::ScenePrana>& prana,
-    Tangram::TileID tileId, const std::function<bool()>& canceled)
+static std::string loadTileSync(Tangram::TileSource& src, Tangram::TileID tileId,
+    const std::function<bool()>& canceled)
 {
   struct State { std::mutex mtx; std::condition_variable cv; bool done = false; };
   auto state = std::make_shared<State>();
-  auto task = std::make_shared<Tangram::BinaryTileTask>(tileId, &src);
-  task->setScenePrana(prana);
-  src.loadTileData(task, {[state](std::shared_ptr<Tangram::TileTask>){
+  auto task = std::make_shared<Tangram::DataTask>(tileId, &src);
+  src.loadTileData(task, {[state](std::shared_ptr<Tangram::DataTask>){
     std::lock_guard<std::mutex> lock(state->mtx);
     state->done = true;
     state->cv.notify_all();
@@ -1209,10 +1208,10 @@ void offlineRoute(const std::string& routeMode, const std::vector<LngLat>& lngLa
       routerInst = NULL;
     }
     if(!routerInst) routerInst = new Router(cfg);
-    routerInst->setLoader([&](int x, int y, int z){ return OfflineRouter::loadTileSync(*src, prana, TileID(x, y, z), canceled); });
+    routerInst->setLoader([&](int x, int y, int z){ return OfflineRouter::loadTileSync(*src, TileID(x, y, z), canceled); });
     if(elevSrc) {
       routerInst->setElevLoader([&](int x, int y, int z){
-        return OfflineRouter::loadTileSync(*elevSrc, prana, TileID(x, y, z), canceled);
+        return OfflineRouter::loadTileSync(*elevSrc, TileID(x, y, z), canceled);
       }, elevZoom);
     }
     Timestamp t0 = mSecSinceEpoch(); (void)t0;

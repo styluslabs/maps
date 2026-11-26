@@ -4,7 +4,7 @@
 #include "scene/filters.h"
 #include "util/asyncWorker.h"
 
-using Tangram::TileTask;
+using Tangram::DataTask;
 using Tangram::AsyncWorker;
 class MarkerGroup;
 class SQLiteDB;
@@ -53,7 +53,7 @@ public:
          AUTOCOMPLETE = 0x20, PLACE_HISTORY = 0x40, UPDATE_RESULTS = 0x4000, MORE_RESULTS = 0x8000 };
   static constexpr size_t MAX_MAP_RESULTS = 1000;
 
-  static void indexTileData(TileTask* task, int mapId, const std::vector<SearchData>& searchData);
+  static void indexTileData(DataTask* task, int mapId, const std::vector<SearchData>& searchData);
   static void importPOIs(std::string srcuri, int offlineId);
   static void onDelOfflineMap(int mapId);
   static std::vector<SearchData> parseSearchFields(const YAML::Node& node);
