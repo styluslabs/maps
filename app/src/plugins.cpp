@@ -242,7 +242,7 @@ static int registerFunction(duk_context* ctx)
   return 0;
 }
 
-static void invokeHttpReqCallback(duk_context* ctx, std::string cbvar, const UrlResponse& response, std::string errstr)
+static void invokeHttpReqCallback(duk_context* ctx, std::string cbvar, const UrlResponse& response)
 {
   // get the callback
   //duk_push_global_stash(ctx);
@@ -254,7 +254,7 @@ static void invokeHttpReqCallback(duk_context* ctx, std::string cbvar, const Url
   duk_put_global_string(ctx, cbvar.c_str());  // release for GC
   // parse response JSON and call callback
   duk_push_lstring(ctx, response.content.data(), response.content.size());
-  duk_push_string(ctx, errstr.c_str());
+  duk_push_string(ctx, response.error.c_str());
   //char c0 = response.content.size() > 1 ? response.content[0] : '\0';
   // TODO: use DUK_USE_CPP_EXCEPTIONS to catch parsing errors!
   //if(c0 == '[' || c0 == '{')
@@ -282,14 +282,12 @@ static int httpRequest(duk_context* ctx)
     if(!PluginManager::inst) return;  // app shutting down
     if(response.error == Platform::cancel_message)
       return;
-    if(response.error)
-      LOGE("Error fetching %s: %s\n", url.string().c_str(), response.error);
-    // response.error is not valid after callback returns, so we must make a copy
-    std::string errstr(response.error ? response.error : "");
+    if(!response.error.empty())
+      LOGE("Error fetching %s: %s\n", url.string().c_str(), response.error.c_str());
     MapsApp::runOnMainThread([=](){
       // set state for any secondary requests
       PluginManager::inst->inState = PluginManager::inst->clearRequest(reqSerial);
-      invokeHttpReqCallback(ctx, cbvar, response, errstr);
+      invokeHttpReqCallback(ctx, cbvar, response);
       PluginManager::inst->inState = PluginManager::NONE;
     });
   });

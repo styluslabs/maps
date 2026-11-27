@@ -870,8 +870,9 @@ void MapsSources::importSources(const std::string& src)
   else {
     // source name conflicts: skip, replace, rename, or cancel? dialog on first conflict?
     app->platform->startUrlRequest(Url(src), [=](UrlResponse&& response){ MapsApp::runOnMainThread( [=](){
-      if(response.error)
-        MapsApp::messageBox("Import error", fstring("Unable to load '%s': %s", src.c_str(), response.error));
+      if(!response.error.empty())
+        MapsApp::messageBox("Import error",
+            fstring("Unable to load '%s': %s", src.c_str(), response.error.c_str()));
       else
         importSourcesFile(src, response.content);
     } ); });
