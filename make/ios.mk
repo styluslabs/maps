@@ -3,10 +3,50 @@
 # debugging can be accomplished in Xcode by connecting to running app
 # ref: https://vojtastavik.com/2018/10/15/building-ios-app-without-xcode/
 
+UNAME_S := $(shell uname -s)
+SIM ?= 0
+# iPhoneOS 27 SDK libc++ requires iOS 15+ (warns "selected platform is no longer supported" otherwise)
+IOS_MIN ?= 15.0
+
+ifneq ($(UNAME_S), Darwin)
+# Linux cross build: Debian clang + lld, iPhoneOS.sdk extracted from Xcode .xip w/
+#  ~/styluslabs/syncscribble/ios/extract_ios_sdk.py (IOS_SDK dir contains iPhoneOS.sdk and
+#  clang-rt -> .../usr/lib/clang/<ver>/lib/darwin from Xcode), zsign for signing, ideviceinstaller for
+#  `make IOS=1 deploy`.  No ibtool or actool: XIB is replaced by UILaunchScreen (iOS 14+) in Info.plist and app
+#  icons are generated as loose PNGs (CFBundleIconFiles) instead of Assets.car
+ifneq ($(SIM), 0)
+  $(error iOS simulator build not supported on Linux)
+endif
+IOS_SDK ?= $(HOME)/ios-sdk
+SDKROOT = $(IOS_SDK)/iPhoneOS.sdk
+TARGET_ARCH = arm64-apple-ios$(IOS_MIN)
+CLANG = clang++ -target $(TARGET_ARCH) -isysroot $(SDKROOT)
+CROSS_LDFLAGS = -fuse-ld=lld $(IOS_SDK)/clang-rt/libclang_rt.ios.a
+AR = llvm-ar rcs
+ARFLAGS =
+STRIP = llvm-strip
+XCASSETS =
+XIB =
+PLIST_FIXUP = perl -0777 -pi -e 's{<key>UILaunchStoryboardName</key>\s*<string>[^<]*</string>}{<key>UILaunchScreen</key>\n\t<dict/>}' $(TGTDIR)/Info.plist
+# app icons: loose PNGs generated from single 1024x1024 icon (ICON1024) - names must match CFBundleIconFiles
+ICONSIZES = 60x60@2x:120 60x60@3x:180 76x76@2x:152 83.5x83.5@2x:167
+ICONPNGS = $(if $(ICON1024),$(foreach s,$(ICONSIZES),$(OBJDIR)/icons/AppIcon$(word 1,$(subst :, ,$(s))).png))
+# signing: IOS_SIGN_KEY (.p12, or PEM private key w/ IOS_SIGN_CERT = .cer/.pem), IOS_SIGN_PASS (if needed), and
+#  PROVISIONING_PROFILE - set in $(IOS_SIGNING)/signing.mk (read if present) or on make command line; ad-hoc
+#  signature (won't install on device) if IOS_SIGN_KEY not set
+IOS_SIGNING ?= $(IOS_SDK)/signing
+-include $(IOS_SIGNING)/signing.mk
+ifneq ($(IOS_SIGN_KEY),)
+  SIGN = zsign -q -f -k $(IOS_SIGN_KEY) $(if $(IOS_SIGN_CERT),-c $(IOS_SIGN_CERT)) \
+    $(if $(IOS_SIGN_PASS),-p '$(IOS_SIGN_PASS)') -m $(PROVISIONING_PROFILE) -e $(XCENT) $(TGTDIR)
+else
+  SIGN = @echo "*** IOS_SIGN_KEY not set - ad-hoc signing only" && zsign -q -f -a $(TGTDIR)
+endif
+
+else
 # run `xcrun --sdk iphoneos --find clang` to get path to clang
 # run `xcrun --sdk iphoneos --show-sdk-path` to get arg for -isysroot
 XCODE = /Applications/Xcode.app/Contents/Developer
-SIM ?= 0
 ifneq ($(SIM), 0)
   SDKROOT = $(XCODE)/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk
   TARGET_ARCH = x86_64-apple-ios12.0-simulator
@@ -29,6 +69,9 @@ AR = $(XCODE)/Toolchains/XcodeDefault.xctoolchain/usr/bin/libtool -static -arch_
 ARFLAGS =
 # strip (removes debug symbols from exe) - what Xcode uses and smaller result than '-Xlinker -S' (or -s)
 STRIP = $(XCODE)/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip
+SIGN = cp $(PROVISIONING_PROFILE) $(TGTDIR)/embedded.mobileprovision && \
+  $(CODESIGN) --generate-entitlement-der --entitlements $(XCENT) $(TGTDIR)
+endif
 
 CFLAGS += -MMD -MP -Wall -Werror=return-type
 #-Wshadow
@@ -37,12 +80,13 @@ CXXFLAGS += --std=c++14 -fexceptions -frtti
 CC = $(CLANG) -x c
 CCFLAGS += --std=c99
 MC = $(CLANG) -x objective-c
-MFLAGS += -fobjc-arc
+# not MFLAGS, which is set by make (e.g. -j2 from command line)
+OBJCFLAGS += -fobjc-arc
 MXX = $(CLANG) -x objective-c++
 MXXFLAGS += $(CXXFLAGS) -fobjc-arc
 # linker
 LD = $(CXX)
-LDFLAGS +=
+LDFLAGS += $(CROSS_LDFLAGS)
 
 DEBUG ?= 1
 ifneq ($(DEBUG), 0)
@@ -88,7 +132,7 @@ NIB=$(XIBBASE:%=$(OBJDIR)/%.nib)
 # sort removes duplicates (which cause make error)
 BUILDDIRS=$(sort $(dir $(OBJ))) $(TGTDIR)
 
-.PHONY: all ipa clean distclean
+.PHONY: all ipa deploy clean distclean
 
 all: $(TGT)
 
@@ -106,7 +150,7 @@ $(OBJDIR)/%.o: %.c
 	$(CC) -c $(CFLAGS) $(CCFLAGS) $(INCFLAGS) -o $@ $<
 
 $(OBJDIR)/%.o: %.m
-	$(MC) -c $(CFLAGS) $(MFLAGS) $(INCFLAGS) -o $@ $<
+	$(MC) -c $(CFLAGS) $(OBJCFLAGS) $(INCFLAGS) -o $@ $<
 
 $(OBJDIR)/%.o: %.mm
 	$(MXX) -c $(CFLAGS) $(MXXFLAGS) $(INCFLAGS) -o $@ $<
@@ -115,18 +159,33 @@ $(OBJDIR)/%.nib: %.xib
 	$(IBTOOL) --module $(TARGET) --compile $@ $<
 
 # note that you can use, e.g., ifeq($DEBUG),0) *unindented* instead of bash test
-$(TGT): $(OBJ) $(IOSRES) $(NIB)
+$(TGT): $(OBJ) $(IOSRES) $(NIB) $(ICONPNGS) $(INFOPLIST)
 	$(LD) -o $@ $(OBJ) $(LDFLAGS) $(LIBS)
 	test $(DEBUG) -ne 0 || $(STRIP) $@
-	cp -R $(IOSRES) $(TGTDIR)
+	test -z "$(IOSRES)$(ICONPNGS)" || cp -R $(IOSRES) $(ICONPNGS) $(TGTDIR)
+	rm -rf $(addprefix $(TGTDIR)/,$(IOSRES_GIT))
+	test -z "$(IOSRES_GIT)" || git ls-files -z --recurse-submodules $(IOSRES_GIT) | tar -c --null -T - | tar -x -C $(TGTDIR)
 	$(PLISTENV) perl -pe 's{\$$\((\w+)\)}{$$ENV{$$1} // $$&}ge' < $(INFOPLIST) > $(TGTDIR)/Info.plist
+	$(PLIST_FIXUP)
 	test -z "$(XCASSETS)" || $(ACTOOL) --export-dependency-info $(OBJDIR)/assetcatalog_dependencies --output-partial-info-plist $(OBJDIR)/assetcatalog_info.plist --compile $(TGTDIR) $(XCASSETS)
 	test -z "$(NIB)" || cp -R $(NIB) $(TGTDIR)
-	cp $(PROVISIONING_PROFILE) $(TGTDIR)/embedded.mobileprovision
-	$(CODESIGN) --generate-entitlement-der --entitlements $(XCENT) $(TGTDIR)
+	$(SIGN)
+
+# resize w/ Pillow (no sips on Linux)
+$(OBJDIR)/icons/AppIcon%.png: $(ICON1024)
+	@mkdir -p $(dir $@)
+	python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').resize((int(sys.argv[2]),)*2, Image.LANCZOS).save(sys.argv[3])" $< $(lastword $(subst :, ,$(filter $*:%,$(ICONSIZES)))) $@
 
 $(IPA): $(TGT)
 	(cd $(BUILDDIR) && zip -rXm $(TARGET).ipa Payload)
+
+# install dev build on connected device (Linux; on macOS use ios-deploy)
+DEVIPA = $(BUILDDIR)/deploy/$(TARGET).ipa
+deploy: $(TGT)
+	rm -rf $(BUILDDIR)/deploy && mkdir -p $(BUILDDIR)/deploy/Payload
+	cp -R $(TGTDIR) $(BUILDDIR)/deploy/Payload/
+	(cd $(BUILDDIR)/deploy && zip -qrX $(TARGET).ipa Payload)
+	ideviceinstaller install $(DEVIPA)
 
 $(LIBTGT): $(OBJ)
 	$(AR) -o $@ $^ $(ARFLAGS)

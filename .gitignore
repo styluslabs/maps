@@ -1,4 +1,6 @@
 build/
+# zsign signing cache (iOS cross build)
+/.zsign_cache/
 /app/android/.gradle
 /app/android/bugs
 /app/android/app/build

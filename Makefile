@@ -12,6 +12,8 @@ endif
 # don't use backslash in Windows BUILDDIR, breaks make dependencies
 ifneq ($(ANDROID),)
   BUILDDIR ?= build/Android$(BUILDTYPE)
+else ifneq ($(IOS),)
+  BUILDDIR ?= build/Ios$(BUILDTYPE)
 else
   BUILDDIR ?= build/$(BUILDTYPE)
 endif
@@ -138,8 +140,9 @@ LIBS = android atomic GLESv3 EGL log z jnigraphics
 
 include make/android.mk
 
-else ifeq ($(shell uname -s),Darwin)
-# iOS (building on macOS)
+else ifneq ($(IOS)$(filter Darwin,$(shell uname -s)),)
+# iOS: on macOS, make builds lib (`make lib`) and Xcode (app/ios/maps.xcodeproj) builds the app; on Linux,
+#  `make IOS=1` cross builds the app and `make IOS=1 deploy` installs on USB connected device - see make/ios.mk
 
 MODULE_BASE := .
 
@@ -160,39 +163,21 @@ include $(ADD_MODULE)
 
 DEFS += TANGRAM_IOS GLES_SILENCE_DEPRECATION
 
-## For now, we'll only support building lib w/ make and let Xcode build the final app
-#XIB = ios/LaunchView.xib
-## app store now requires app icon be in an asset catalog
-#XCASSETS = ../scribbleres/Assets.xcassets
-#IOSRES = \
-#  ../scribbleres/fonts/SanFranciscoDisplay-Regular.otf \
-#  ../scribbleres/fonts/DroidSansFallback.ttf \
-#  ../scribbleres/Intro.svg
-#INFOPLIST = ios/Info.plist
-#PLISTENV = CURRENT_PROJECT_VERSION=1.5 MARKETING_VERSION=1.5
-#
-#DIST ?= 0
-#ifeq ($(DIST), 0)
-#  APPDIR = Write.app
-#  PROVISIONING_PROFILE = /Users/mwhite/Documents/mwhite_iOS_Dev_2024.mobileprovision
-#  XCENT = ios/Dev.app.xcent
-#  CODESIGN = /usr/bin/codesign --force --sign 9E6635D070FC516CD66467812DDFA3CFDD010E3D --timestamp=none
-#else
-#  ifneq ($(DEBUG), 0)
-#    $(error DIST build requires DEBUG=0)
-#  endif
-#  APPDIR = Payload/Write.app
-#  ifeq ("$(DIST)", "appstore")
-#    PROVISIONING_PROFILE = /Users/mwhite/Documents/Stylus_Labs_App_Store_2024.mobileprovision
-#    XCENT = ios/AppStore.app.xcent
-#  else
-#    PROVISIONING_PROFILE = /Users/mwhite/Documents/Stylus_Labs_AdHoc_2020.mobileprovision
-#    XCENT = ios/AdHoc.app.xcent
-#  endif
-#  CODESIGN = /usr/bin/codesign --force --sign 55648202533A2234B7ED12254A2C271BC52ACED187E0 --timestamp=none
-#endif
-
-#FRAMEWORKS = AVFoundation GameController CoreMotion Foundation UIKit CoreGraphics OpenGLES QuartzCore CoreAudio AudioToolbox Metal StoreKit
+ifneq ($(IOS),)
+# app bundle (Linux cross build; Xcode uses its own settings and generated Info.plist, and its own main.m)
+SOURCES += app/ios/maps/main.m
+$(OBJDIR)/app/ios/maps/main.$(OBJEXT): INC_PRIVATE += app/ios
+APPDIR = Ascend.app
+INFOPLIST = app/ios/Info.plist
+# version: keep in sync w/ MARKETING_VERSION in Xcode project
+PLISTENV = PRODUCT_BUNDLE_IDENTIFIER=com.styluslabs.maps MARKETING_VERSION=1.4.0 \
+  CURRENT_PROJECT_VERSION=$(GIT_TAGCOUNT) MINIMUM_OS_VERSION=$(IOS_MIN)
+# only git tracked files from assets/ (desktop app writes cache/, config.yaml, etc. there)
+IOSRES_GIT = assets
+ICON1024 = app/ios/maps/Assets.xcassets/AppIcon.appiconset/ios1024.png
+XCENT = app/ios/Dev.app.xcent
+FRAMEWORKS = Foundation UIKit CoreGraphics OpenGLES QuartzCore CoreLocation CoreMotion Photos PhotosUI StoreKit
+endif
 
 include make/ios.mk
 
