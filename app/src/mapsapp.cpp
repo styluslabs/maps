@@ -800,6 +800,8 @@ void MapsApp::loadSceneFile(bool async, bool setPosition)
   options.diskTileCacheSize = 256*1024*1024;  // value for size is ignored (just >0 to enable cache)
   options.diskCacheDir = baseDir + "cache/";
   options.diskTileCacheMaxAge = cfg()["storage"]["max_age"].as<int64_t>(options.diskTileCacheMaxAge);
+  // max network requests in flight, others queued newest tiles first (0: no limit)
+  platform->maxUrlRequestsInFlight = cfg()["storage"]["max_requests_in_flight"].as<uint32_t>(0);
   options.preserveMarkers = true;
   options.debugStyles = Tangram::getDebugFlag(Tangram::DebugFlags::tile_bounds);
   options.metricUnits = metricUnits;

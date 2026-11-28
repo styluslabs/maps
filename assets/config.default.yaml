@@ -46,6 +46,9 @@ storage:
   purge_offline: true
   # max number of simultaneous download requests
   offline_download_rate: 20
+  # max map network requests in flight; others are queued and sent newest tiles first (0: no queue, previous
+  #  behavior); 5-8 tested similar (see HANDOFF-tiles.md)
+  max_requests_in_flight: 6
   #import_pois: true  -- default is true
   #export_pois: true  -- default is false
   #max_age: 31104000  -- max cached tile age; default is 180 days = 15552000 seconds
