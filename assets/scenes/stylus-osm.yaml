@@ -941,9 +941,10 @@ layers:
 
         piste:
             enabled: global.show_trails
-            filter: { route: piste, $zoom: { min: 10 } }
+            # someone littered Canadian rockies with heliskiing runs
+            filter: { route: piste, not: { difficulty: freeride }, $zoom: { min: 10 } }
             piste_areas:
-                filter: { $geometry: polygon, $zoom: { min: 13 } }
+                filter: { $geometry: polygon, not: { piste_grooming: backcountry }, $zoom: { min: 13 } }
                 enabled: global.show_land_polygons
                 draw:
                     polygons:
