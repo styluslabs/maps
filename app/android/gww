@@ -7,13 +7,21 @@
 set -e
 
 if [ "$1" = "--install-sdk" ]; then
+  # safe to rerun, e.g., to install new NDK after pinned version in Makefile is changed
   java --version || sudo apt install openjdk-17-jdk
-  mkdir $HOME/android-sdk && pushd $HOME/android-sdk
-  curl https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip --output cmdline-tools.zip
-  unzip cmdline-tools.zip
-  cmdline-tools/bin/sdkmanager --sdk_root=. --install 'build-tools;34.0.0' 'platforms;android-34' 'platform-tools' 'ndk;27.3.13750724' 'cmake;3.18.1'
-  #cmdline-tools/bin/sdkmanager --sdk_root=. --install 'build-tools;30.0.3' 'platforms;android-30' 'platform-tools' 'ndk;23.1.7779620' 'cmake;3.18.1'
-  popd
+  NDK_VERSION=`sed -n 's/^ANDROID_NDK_VERSION ?= *//p' ../../Makefile`
+  [ -n "$NDK_VERSION" ] || { echo "ANDROID_NDK_VERSION not found in Makefile"; exit 1; }
+  SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+  mkdir -p "$SDK_ROOT"
+  cd "$SDK_ROOT"
+  if [ ! -x cmdline-tools/bin/sdkmanager ]; then
+    # same version as .github/rbtlog recipe
+    curl https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip --output cmdline-tools.zip
+    echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  cmdline-tools.zip" | sha256sum -c
+    unzip -q cmdline-tools.zip
+    rm cmdline-tools.zip
+  fi
+  cmdline-tools/bin/sdkmanager --sdk_root=. --install 'build-tools;34.0.0' 'platforms;android-34' 'platform-tools' "ndk;$NDK_VERSION"
   exit 0
 fi
 
@@ -21,14 +29,25 @@ fi
 # ... other gradle wrapper wrappers do crazy things like download the entire gradle dist (>100MB) to install the wrapper,
 #  which will in turn download gradle again!  And why is gradle-wrapper.jar 60KB when it just downloads and runs another
 #  program, which this script accomplishes in a few lines?
-if [ ! -f ./gradlew ]; then
-  mkdir -p ./gradle/wrapper
-  # we need to specify gradle version in gradle-wrapper.properties
-  #curl 'https://raw.githubusercontent.com/libsdl-org/SDL/main/android-project/gradle/wrapper/gradle-wrapper.properties' --output ./gradle/wrapper/gradle-wrapper.properties
-  curl 'https://raw.githubusercontent.com/libsdl-org/SDL/main/android-project/gradle/wrapper/gradle-wrapper.jar' --output ./gradle/wrapper/gradle-wrapper.jar
-  curl 'https://raw.githubusercontent.com/libsdl-org/SDL/main/android-project/gradlew' --output gradlew
-  chmod 755 gradlew
+# So we do what the wrapper does ourselves: download the gradle distribution given by distributionUrl in
+#  gradle-wrapper.properties, verify it against distributionSha256Sum, unpack, and run.
+PROPS=gradle/wrapper/gradle-wrapper.properties
+DIST_URL=`sed -n 's/^distributionUrl=//p' $PROPS | sed 's/\\\\:/:/g'`
+DIST_SHA=`sed -n 's/^distributionSha256Sum=//p' $PROPS`
+[ -n "$DIST_URL" -a -n "$DIST_SHA" ] || { echo "distributionUrl or distributionSha256Sum missing from $PROPS"; exit 1; }
+DIST_PARENT="${GRADLE_USER_HOME:-$HOME/.gradle}/gww"
+DIST_DIR="$DIST_PARENT/`basename $DIST_URL .zip`"
+if [ ! -x "$DIST_DIR/bin/gradle" ]; then
+  mkdir -p "$DIST_PARENT"
+  TMP_DIR=`mktemp -d "$DIST_PARENT/tmp.XXXXXX"`
+  curl -fL "$DIST_URL" --output "$TMP_DIR/dist.zip"
+  echo "$DIST_SHA  $TMP_DIR/dist.zip" | sha256sum -c
+  unzip -q "$TMP_DIR/dist.zip" -d "$TMP_DIR"
+  rm "$TMP_DIR/dist.zip"
+  # zip contains a single top level dir, e.g. gradle-8.6/
+  mv "$TMP_DIR"/* "$DIST_DIR"
+  rmdir "$TMP_DIR"
 fi
 
 [ -z "$ANDROID_HOME" ] && export ANDROID_HOME="$HOME/android-sdk"
-./gradlew "$@" -Papp_versioncode=`git tag -l | wc -l` -Papp_versionname=`git describe --tags --dirty`
+"$DIST_DIR/bin/gradle" "$@" -Papp_versioncode=`git tag -l | wc -l` -Papp_versionname=`git describe --tags --dirty`
