@@ -32,7 +32,9 @@ android {
   }
 
   androidResources {
-    ignoreAssetsPattern '!old-*:!.git'
+    // also exclude runtime state created by desktop app when assets/ is its base dir (see .gitignore); patterns
+    //  match names at any depth, so these names must not be used for real assets
+    ignoreAssetsPattern '!old-*:!.git:!cache:!config.yaml:!mapsources.yaml:!*.sqlite:!tracks'
   }
 
   buildFeatures {
