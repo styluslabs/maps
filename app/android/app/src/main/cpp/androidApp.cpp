@@ -321,6 +321,7 @@ static MapsApp* app = NULL;
 static std::thread mainThread;
 static SDL_Window sdlWin = {0, 0, 0};
 static std::string initialQuery;
+static int insetTop = 0;
 static int insetBottom = 0;
 
 static jobject mapsActivityRef = nullptr;
@@ -551,6 +552,12 @@ void MapsApp::extractAssets(const char* assetPath)
   jniEnv->CallVoidMethod(mapsActivityRef, extractAssetsMID, jassetPath);
 }
 
+// actual status bar (or cutout) height; getSafeAreaInsets() top value is fixed for narrow layout
+float android_getTopInset()
+{
+  return insetTop/app->gui->paintScale;
+}
+
 void android_sendToBack()
 {
   JniThreadBinding jniEnv(JniHelpers::getJVM());
@@ -701,6 +708,7 @@ JNI_FN(surfaceDestroyed)(JNIEnv* env, jclass)
 
 JNI_FN(surfaceChanged)(JNIEnv* env, jclass, jint w, jint h, jint topinset, jint botinset)
 {
+  insetTop = topinset;
   insetBottom = botinset;
   MapsApp::runOnMainThread([=]() {
     SDL_Event event = {0};

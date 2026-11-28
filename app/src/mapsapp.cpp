@@ -35,6 +35,7 @@
 #elif PLATFORM_ANDROID
 #include "../android/tangram/src/main/cpp/sqlite_fdvfs.h"
 extern void android_sendToBack();  // we'll add androidApp.h if there are any more of these
+extern float android_getTopInset();
 #else
 #include "nfd.h"
 #endif
@@ -1507,6 +1508,7 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
 
 #if PLATFORM_ANDROID
   Widget* mainTbContNarrow = win->selectFirst(".window-layout-narrow")->selectFirst(".main-tb-container");
+  Widget* panelLayoutWide = win->selectFirst(".window-layout-wide")->selectFirst(".panel-layout");
 #endif
   win->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
@@ -1517,6 +1519,11 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
         mainTbContNarrow->setMargins(0, 20, std::max(16.f, bottomInset), 20);
 #endif
       }
+#if PLATFORM_ANDROID
+      // wide layout: keep floating toolbar clear of status bar (e.g. unfolded foldable, landscape phone)
+      float statusBarH = android_getTopInset();
+      panelLayoutWide->setMargins(statusBarH > 20 ? statusBarH + 4 : 20, 0, 0, 20);
+#endif
       return true;
     }
     if(event->type == SDL_KEYDOWN) {

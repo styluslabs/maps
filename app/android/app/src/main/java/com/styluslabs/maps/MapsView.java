@@ -3,9 +3,13 @@ package com.styluslabs.maps;
 import android.content.Context;
 import android.util.Log;
 import android.util.DisplayMetrics;
+import android.os.Build;
+import android.view.DisplayCutout;
+import android.view.WindowInsets;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.SurfaceHolder;
 
 
@@ -15,6 +19,15 @@ class MapsView extends SurfaceView implements SurfaceHolder.Callback
   {
     super(context);
     getHolder().addCallback(this);
+    // insets can change w/o surface size changing (e.g. on fold/unfold)
+    setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+      @Override
+      public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+        if(getHolder().getSurface().isValid())
+          sendSurfaceChanged(getWidth(), getHeight(), insets);
+        return v.onApplyWindowInsets(insets);
+      }
+    });
 
     //setZOrderMediaOverlay(true);
     //setFocusable(true);
@@ -32,8 +45,22 @@ class MapsView extends SurfaceView implements SurfaceHolder.Callback
 
   public void surfaceChanged(SurfaceHolder holder, int format, int w, int h)
   {
-    int b = getRootWindowInsets().getSystemWindowInsetBottom();
-    MapsLib.surfaceChanged(w, h, 0, b);
+    sendSurfaceChanged(w, h, getRootWindowInsets());
+  }
+
+  private void sendSurfaceChanged(int w, int h, WindowInsets insets)
+  {
+    int t = 0, b = 0;
+    if(insets != null) {
+      t = insets.getSystemWindowInsetTop();
+      b = insets.getSystemWindowInsetBottom();
+      if(Build.VERSION.SDK_INT >= 28) {
+        DisplayCutout cutout = insets.getDisplayCutout();
+        if(cutout != null)
+          t = Math.max(t, cutout.getSafeInsetTop());
+      }
+    }
+    MapsLib.surfaceChanged(w, h, t, b);
   }
 
   public void surfaceDestroyed(SurfaceHolder holder) { MapsLib.surfaceDestroyed(); }
