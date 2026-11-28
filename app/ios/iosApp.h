@@ -18,6 +18,7 @@ extern "C" {
 
 // iOS -> app
 void iosApp_startApp(void* glView, const char* bundlePath);
+// topinset, botinset: safe area insets in pixels
 void iosApp_startLoop(int width, int height, float dpi, float topinset, float botinset);
 void iosApp_stopLoop();
 

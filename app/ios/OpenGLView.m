@@ -171,8 +171,9 @@
   int h = (int)(self.bounds.size.height * self.contentScaleFactor);
   if(w != width || h != height) {
     UIWindow *window = UIApplication.sharedApplication.keyWindow;
-    CGFloat topInset = window.safeAreaInsets.top;
-    CGFloat bottomInset = window.safeAreaInsets.bottom;
+    // safe area insets in pixels (safeAreaInsets are in points)
+    CGFloat topInset = window.safeAreaInsets.top*self.contentScaleFactor;
+    CGFloat bottomInset = window.safeAreaInsets.bottom*self.contentScaleFactor;
 
     iosApp_stopLoop();
     [self makeContextCurrent];

@@ -1402,10 +1402,6 @@ void MapsApp::setWindowLayout(int fbWidth, int fbHeight)
   if(currLayout) currLayout->setVisible(false);
   currLayout = win->selectFirst(narrow ? ".window-layout-narrow" : ".window-layout-wide");
   currLayout->setVisible(true);
-#if PLATFORM_IOS
-  if(!narrow)
-    currLayout->selectFirst(".panel-layout")->setMargins(12, 0, 0, 50);
-#endif
 
   panelSplitter->setEnabled(narrow);
   panelSeparator = currLayout->selectFirst(".panel-separator");  // may be NULL
@@ -1508,6 +1504,8 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
 
 #if PLATFORM_ANDROID
   Widget* mainTbContNarrow = win->selectFirst(".window-layout-narrow")->selectFirst(".main-tb-container");
+#endif
+#if PLATFORM_MOBILE
   Widget* panelLayoutWide = win->selectFirst(".window-layout-wide")->selectFirst(".panel-layout");
 #endif
   win->addHandler([=](SvgGui* gui, SDL_Event* event) {
@@ -1523,6 +1521,10 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
       // wide layout: keep floating toolbar clear of status bar (e.g. unfolded foldable, landscape phone)
       float statusBarH = android_getTopInset();
       panelLayoutWide->setMargins(statusBarH > 20 ? statusBarH + 4 : 20, 0, 0, 20);
+#elif PLATFORM_IOS
+      // wide layout: clear status bar (iPad; iPhone hides it in landscape); fixed left margin clears notch on
+      //  either side (left inset isn't updated when rotating 180 deg since size doesn't change)
+      panelLayoutWide->setMargins(topInset > 8 ? topInset + 4 : 12, 0, 0, 50);
 #endif
       return true;
     }
