@@ -54,6 +54,7 @@ global:
         hood_halo: black
         park_name: lightgreen
         park_halo: black
+        ferry: hsl(205, 42%, 62%)  # light line on dark water
         ferry_name: '#8db3ce'
         ferry_halo: black
         water_name: hsl(190, 32%, 76%)

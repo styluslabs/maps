@@ -76,7 +76,9 @@ global:
         dashed_rail_tunnel: '#A1ABB4'  #'#777777'
         pier: '#F2EFE9'  #[0.993,0.993,0.993]
         breakwater: '#AAAAAA'
-        ferry: hsl(205, 42%, 62%)  #'#8db3ce'
+        # translucent dark line darkens water by a constant ratio, so contrast is similar on plain water and
+        #  bathymetry depth tint/relief (any opaque color is either invisible or too strong on one of them)
+        ferry: rgba(0, 30, 80, 0.35)
         runway_13: '#C7CADC'  #'#FFE4B5'
         taxiway: '#BCBCCC'
         airport: '#E0E5F3'  #'#E8EAEF'
@@ -418,6 +420,8 @@ styles:
     dashed-border: { mix: unlit-lines, dash: [2.0, 0.5] }
     dashed-path:   { mix: unlit-lines, dash: [3.0, 0.5] }
     dashed-track:  { mix: unlit-lines, dash: [2.5, 1.0] }
+    # dash isn't inherited via mix (StyleMixer), so must be repeated here
+    dashed-ferry:  { mix: unlit-lines, dash: [2.5, 1.0], blend: translucent, blend_order: -1001 }
     dashed-steps:  { mix: unlit-lines, dash: [0.5, 0.5] }
     dashed-bike:   { mix: unlit-lines, dash: [1.0, 1.0] }
     dashed-rail:   { mix: unlit-lines, dash: [4.0, 4.0] }
@@ -903,9 +907,9 @@ layers:
             filter: { route: ferry }
             draw:
                 lines:
-                    style: dashed-track
+                    style: dashed-ferry
                     color: global.color.ferry
-                    width: [[14, 1px], [18, 2px]]
+                    width: [[10, 1px], [14, 1.5px], [18, 2.5px]]
 
         aerialway:
             filter:
