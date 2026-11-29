@@ -1,0 +1,76 @@
+# Bathymetry - ocean depth tint and seafloor (and lake bed) relief and contours using TopoBathy3D elevation
+# - bathymetry entry in mapsources.yaml adds hillshade layer and bathymetry mixin to hillshade style
+
+#import: [ hillshade.yaml ]  -- handled in mapsources.yaml
+
+# TopoBathy3D is identical to Terrain3D on land, but separate cache needed
+sources:
+    elevation:
+        url: https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/TopoBathy3D/ImageServer/tile/{z}/{y}/{x}
+        cache: topobathy
+
+global:
+    # coarser contour interval below sea level (bathymetry data is low resolution)
+    bathy_contour_scale: 4
+
+styles:
+    # hillshade mixin
+    bathymetry:
+        shaders:
+            defines:
+                HILLSHADE_HYPS_ALPHA_FN: bathyHypsAlpha
+            uniforms:
+                # tint at max depth (rgb, alpha) - only used in 2D w/ vector base map
+                u_bathy_color: [0.12, 0.30, 0.55, 0.55]
+            blocks:
+                global: |
+                    // fade out hypsometric tint below sea level (lowest stop color is used for land below sea
+                    //  level, e.g., Netherlands), so it isn't applied to ocean
+                    float bathyHypsAlpha(float elev) { return 0.75*smoothstep(-40., -10., elev); }
+                filter: |
+                    #ifdef HILLSHADE_BLEND_OVER
+                    // darken (ocean, drawn under hillshade) with depth - log scale to distinguish continental shelf
+                    //  from deep ocean; start below -100m so land below sea level (Netherlands, Death Valley) isn't
+                    //  tinted (deeper depressions like Dead Sea shore get some tint)
+                    float bathy_a = u_bathy_color.a*clamp(log(1. + max(-elev - 100., 0.)/30.)/log(197.), 0., 1.);
+                    float out_a = bathy_a + color.a*(1. - bathy_a);
+                    color.rgb = (shading.rgb*u_bathy_color.rgb*bathy_a + color.rgb*color.a*(1. - bathy_a))/out_a;
+                    color.a = out_a;
+                    #endif
+
+    # in 2D, ocean polygons (from base map scene) are drawn just under hillshade layer (instead of above it) so
+    #  that seafloor relief, contours, and depth tint are shown; in 3D, ocean is drawn over terrain as before
+    # - 5 below earth_order since proxy tiles are drawn (proxy depth) layers lower - hillshade proxy tile must
+    #  stay above water of non-proxy OSM tile (but water must stay above landcover, max order 590)
+    ocean-polygons:
+        shaders:
+            defines:
+                OCEAN_LAYER: global.earth_order
+            blocks:
+                position: |
+                    #ifdef TANGRAM_TERRAIN_3D
+                    // need to match depth_shift in raster style or ocean will be placed under terrain
+                    depth_shift = -0.02*u_proj[2][3];
+                    #else
+                    layer = float(OCEAN_LAYER) - 5.0;
+                    #endif
+
+    # other water (lakes, rivers) is also drawn under hillshade in 2D to show lake bathymetry, but only at zooms
+    #  w/ contour lines (>= 10) since hypsometric tint (< 10) is based on absolute elevation (no depth tint for
+    #  lakes since surface elevation is unknown)
+    water-polygons:
+        base: polygons
+        mix: unlit-polygons
+        shaders:
+            defines:
+                OCEAN_LAYER: global.earth_order
+            blocks:
+                position: |
+                    #ifndef TANGRAM_TERRAIN_3D
+                    if(u_map_position.z >= 10.) { layer = float(OCEAN_LAYER) - 5.0; }
+                    #endif
+
+layers:
+    # ocean sublayer keeps ocean-polygons
+    water:
+        draw: { polygons: { style: water-polygons } }

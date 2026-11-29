@@ -4,6 +4,7 @@ sources:
     elevation:
         type: Raster
         filtering: nearest
+        # bathymetry map source (mapsources.yaml) switches to TopoBathy3D, which is identical on land
         url: https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/{z}/{y}/{x}
         max_zoom: 16
         cache: elevation

@@ -16,6 +16,7 @@ sources:
     - enable-contours
     - custom-slope-shading
     - hillshade
+    - bathymetry
     - strava-all
     - opentopomap
     - arcgis-satellite

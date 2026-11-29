@@ -324,6 +324,15 @@ hillshade-usgs:
             max_zoom: 16
             cache: usgs-elevation
 
+bathymetry:
+  title: Bathymetry
+  description: Ocean depth and seafloor relief
+  layer: true
+  scene: scenes/bathymetry.yaml
+  layers: [hillshade]
+  updates:
+    "styles.hillshade.mix#-1": bathymetry
+
 mapterhorn:
   title: Hillshading (Mapterhorn)
   description: High resolution elevation data (webp)
