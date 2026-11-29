@@ -827,6 +827,14 @@ void MapsApp::loadSceneFile(bool async, bool setPosition)
   map->getScene()->tileManager()->setCoverLevels(cfg()["tile_cover_levels"].as<int>(2));
 }
 
+void MapsApp::setTerrain3D(bool enable)
+{
+  terrain3D = enable;
+  config["terrain_3d"]["enabled"] = terrain3D;
+  terrain3dCb->setChecked(terrain3D);
+  mapsSources->rebuildSource(mapsSources->currSource);  //loadSceneFile();
+}
+
 void MapsApp::sendMapEvent(MapEvent_t event)
 {
   mapsTracks->onMapEvent(event);
@@ -929,15 +937,6 @@ void MapsApp::mapUpdate(double time)
       progressTimer = NULL;
     }
     progressWidget->setVisible(false);
-  }
-
-  // prompt for 3D terrain if first time tilting (once fingers lifted)
-  if(touchHandler->touchPoints.empty() && cpos.tilt != 0 && !terrain3D && !cfg()["terrain_3d"]["enabled"].IsDefined()) {
-    config["terrain_3d"]["enabled"] = false;
-    MapsApp::messageBox("3D Terrain",
-        fstring("Enable 3D terrain?\n\n3D terrain can be controlled from the overflow menu and is best used "
-            "with the Ascend OSM + Worldcover or Ascend OSM + Satellite maps."), {"OK", "Cancel"},
-        [=](std::string res){ if(res == "OK") { terrain3dCb->onClicked(); } });
   }
 
   sendMapEvent(MAP_CHANGE);
@@ -1664,12 +1663,7 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
   overflowMenu->addItem(metricCb);
 
   terrain3dCb = createCheckBoxMenuItem("3D terrain");
-  terrain3dCb->onClicked = [=](){
-    terrain3D = !terrain3D;
-    config["terrain_3d"]["enabled"] = terrain3D;
-    terrain3dCb->setChecked(terrain3D);
-    mapsSources->rebuildSource(mapsSources->currSource);  //loadSceneFile();
-  };
+  terrain3dCb->onClicked = [=](){ setTerrain3D(!terrain3D); };
   terrain3dCb->setChecked(terrain3D);
   overflowMenu->addItem(terrain3dCb);
 
@@ -1796,6 +1790,7 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
   reorientBtn->setMargins(0, 0, 6, 0);
   reorientBtn->onClicked = [this](){
     if(followState == FOLLOW_ORIENT) { followState = FOLLOW_POS; }
+    if(terrain3D) { setTerrain3D(false); }
     LngLat center = getMapCenter();
     CameraPosition campos = {center.longitude, center.latitude, map->getZoom(), 0, 0};
     map->setCameraPositionEased(campos, 1.0);

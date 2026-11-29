@@ -84,13 +84,14 @@ bool TouchHandler::sdlEvent(SvgGui* gui, SDL_Event* event)
         else
           app->map->handleFlingGesture(prevCOM.x, prevCOM.y, v.x, v.y);
       }
-      altDragMode = false;
     }
     // hack because fingerId gets replaced for single touch events
     int fingerId = !gui->touchPoints.empty() ? gui->touchPoints[0].id : (!touchPoints.empty() ? touchPoints[0].id : 0);
     //int fingerId = gui->pressEvent.tfinger.fingerId;  -- this doesn't work
     touchEvent(fingerId, actionFromSDLFinger(event->type), event->tfinger.timestamp/1000.0,
         event->tfinger.x*xyScale, event->tfinger.y*xyScale, 1.0f);
+    if(event->type == SDL_FINGERUP)
+      altDragMode = false;  // after touchEvent() so it can see end of tilt gesture
   }
   else if(event->type == SvgGui::MULTITOUCH) {
     SDL_Event* fevent = static_cast<SDL_Event*>(event->user.data1);
@@ -158,6 +159,10 @@ void TouchHandler::touchEvent(int ptrId, int action, double t, float x, float y,
   }
 
   if(touchPoints.empty()) {
+    // auto-enable 3D terrain at end of tilt gesture (disabled by reorient button, not by gesture back to 0 tilt)
+    bool tiltGesture = multiTouchState == TOUCH_SHOVE || (altDragMode && app->gui->fingerClicks == 0);
+    if(tiltGesture && map->getTilt() != 0 && !MapsApp::terrain3D)
+      app->setTerrain3D(true);
     if(multiTouchState == TOUCH_PINCH && t - prevTime < 0.1) {
       auto it = --prevDists.end();
       while(it != prevDists.begin() && prevTime - it->t < 0.05) --it;  //FLING_AVG_SECS
