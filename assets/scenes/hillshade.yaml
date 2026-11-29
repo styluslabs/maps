@@ -32,6 +32,8 @@ global:
     show_contours: false
     show_hypsometric: true
     enable_contour_vars: false
+    # contour interval multiplier below sea level (set by bathymetry.yaml); also read by ContourTextStyle
+    bathy_contour_scale: 1
 
 
 application:
@@ -48,7 +50,7 @@ application:
             style: hillshade
             label: Min Contour Elevation (m)
             step: 100
-            min: -9000
+            min: -11000
             max: 9000
 
 
@@ -83,10 +85,12 @@ styles:
                 METRIC_UNITS: global.metric_units
                 SHOW_CONTOURS: global.show_contours
                 SHOW_HYPSOMETRIC: global.show_hypsometric
+                BATHY_CONTOUR_SCALE: global.bathy_contour_scale
             uniforms:
                 u_exaggerate: 4.5
                 u_contour_color: global.contour_color
-                u_min_contour_elev: 0.0
+                # default below deepest ocean, so contours are shown on land below sea level and seafloor
+                u_min_contour_elev: -11000.0
                 # https://github.com/der-stefan/OpenTopoMap/blob/master/mapnik/relief_color_text_file.txt
                 # - stop offset in meters/10000
                 u_terrain_color: |
@@ -117,54 +121,13 @@ styles:
 
             blocks:
                 normal: |
-                    // Using 9 texel patch, estimate 1st and 2nd deriv to smooth elevation and normal
-                    vec2 st = currentRasterUV(ELEVATION_INDEX);
-                    vec2 texwh = rasterPixelSize(ELEVATION_INDEX);
-                    vec2 duv = 1./texwh;
-                    vec2 ij = st * texwh;
-                    // this fixes seams on raster tiles, but adds seams in polygons!
-                    //if(ij.x < -0.5 || ij.x > texwh.x+0.5 || ij.y < -0.5 || ij.y > texwh.y+0.5)
-                    //  discard;
-                    vec2 cen_ij = floor(ij) + 0.5;
-                    vec2 uv = cen_ij*duv;
-                    float h00 = getElevationAt(uv - duv);
-                    float h01 = getElevationAt(uv + vec2(-duv.x, 0.));
-                    float h02 = getElevationAt(uv + vec2(-duv.x, duv.y));
-                    float h10 = getElevationAt(uv + vec2(0., -duv.y));
-                    float h11 = getElevationAt(uv);
-                    float h12 = getElevationAt(uv + vec2(0., duv.y));
-                    float h20 = getElevationAt(uv + vec2(duv.x, -duv.y));
-                    float h21 = getElevationAt(uv + vec2(duv.x, 0.));
-                    float h22 = getElevationAt(uv + duv);
-                    // handle edge of tile by extrapolating
-                    bvec2 bot = lessThan(cen_ij, vec2(1.));
-                    bvec2 top = greaterThan(cen_ij + 1., texwh);
-                    if(bot.x) { h00 = 2.*h10 - h20; h01 = 2.*h11 - h21; h02 = 2.*h12 - h22; }
-                    if(top.x) { h20 = 2.*h10 - h00; h21 = 2.*h11 - h01; h22 = 2.*h12 - h02; }
-                    if(bot.y) { h00 = 2.*h01 - h02; h10 = 2.*h11 - h12; h20 = 2.*h21 - h22; }
-                    if(top.y) { h02 = 2.*h01 - h00; h12 = 2.*h11 - h10; h22 = 2.*h21 - h20; }
-                    // proj meters per elevation tile pixel; note u_tile_origin.w is tile data zoom,
-                    //  u_tile_origin.z is tile styling zoom, u_map_position.z is view zoom (float)
-                    vec2 dxy_elev = 2.*3.141592*6378137.0*exp2(-u_tile_origin.w)*duv/u_raster_offsets[ELEVATION_INDEX].z;
-                    // convert projected meters to actual meters - Mercator scale factor is cos(latitude); we recover
-                    //  latitude from Mercator y (projected meters): lat = 2*atan(exp(y/R)) - M_PI/2;
-                    float unproj = exp(u_map_position.y/6378137.0);
-                    float coslat = 2.0/(unproj + 1.0/unproj);
-                    // offset from pixel center
-                    vec2 f = ij - cen_ij;
-                    // 2nd order finite diff - mixed partials needed to (almost) eliminate hillshading pixelation
-                    float ddxy = (h22 - h20 - h02 + h00)/4.;
-                    mat2 curv = mat2(h21 - 2.*h11 + h01, ddxy, ddxy, h12 - 2.*h11 + h10);
-                    // interpolated slope and elevation
-                    vec2 grad0 = vec2(h21 - h01, h12 - h10)/2.0;
-                    vec2 grad = (grad0 + curv*f)/dxy_elev;
-                    float elev = h11 + dot(f, grad0) + 0.5*dot(f, curv*f);  // 2nd order does help a bit w/ contour lines
-                    // no underwater terrain for now
-                    float hscale = elev > 0. ? u_exaggerate : 0.;  // /pow(u_meters_per_pixel, 0.7)/65536.;
-                    normal = normalize(vec3(-hscale*grad/coslat, 1.));
+                    vec2 grad;
+                    float elev = getElevationGrad(grad);
+                    float seclat = mercatorSecLat();
+                    normal = normalize(vec3(-u_exaggerate*seclat*grad, 1.));
                     // slope from gradient calculated above
                     float slope = length(grad);
-                    float slope_degs = atan(slope/coslat)*180.0/3.141592;
+                    float slope_degs = atan(slope*seclat)*180.0/3.141592;
                     // setup base color - this could be moved to setup block
                     vec4 contour_color = u_contour_color;
                     #if ELEVATION_INDEX
@@ -185,9 +148,16 @@ styles:
                     #ifdef SHOW_HYPSOMETRIC
                         // terrain colormap (i.e., map height to color) for low zooms
                         // we subtract min elev because white coloring (above 4000m) not visible on white base map
-                        vec4 relief = texture2D(u_terrain_color, vec2((elev - u_min_contour_elev)/5000., 0.5));
-                        if(u_min_contour_elev <= 0.0 || elev >= u_min_contour_elev)
-                          base_color = mix(base_color, vec4(relief.rgb, 0.75), 1.0/(1.0 + base_color.a));
+                        float hyps_min = max(u_min_contour_elev, 0.);
+                        vec4 relief = texture2D(u_terrain_color, vec2((elev - hyps_min)/5000., 0.5));
+                        // mixin can modify hypsometric tint opacity by defining HILLSHADE_HYPS_ALPHA_FN
+                    #ifdef HILLSHADE_HYPS_ALPHA_FN
+                        float hyps_alpha = HILLSHADE_HYPS_ALPHA_FN(elev);
+                    #else
+                        float hyps_alpha = 0.75;
+                    #endif
+                        if(hyps_min <= 0.0 || elev >= hyps_min)
+                          base_color = mix(base_color, vec4(relief.rgb, hyps_alpha), hyps_alpha/0.75/(1.0 + base_color.a));
                     #endif
                     } else {
                         // contour lines
@@ -210,7 +180,11 @@ styles:
                     #else
                         float px_per_elev = 1./(slope * u_meters_per_pixel);
                     #endif
-                        // no underwater contour lines!
+                        // larger interval below sea level; 0 is a multiple of both so lines are consistent
+                        if(elev < 0.) {
+                            interval *= float(BATHY_CONTOUR_SCALE);
+                            coarse *= float(BATHY_CONTOUR_SCALE);
+                        }
                         float hc = max(elev, u_min_contour_elev + interval/2.);
                         // distance in pixels to nearest contour lines (above and below)
                         float dup = fract(hc/interval)*interval * px_per_elev;

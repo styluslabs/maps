@@ -39,3 +39,55 @@ styles:
                     }
                     float getElevation() { return getElevationAt(currentRasterUV(ELEVATION_INDEX)); }
                     #endif
+
+                    #ifdef TANGRAM_FRAGMENT_SHADER
+                    // Elevation at current fragment, interpolated from 9 texel patch using estimated 1st and 2nd
+                    //  derivatives to smooth elevation and normal; grad is set to gradient in elevation per
+                    //  projected meter (multiply by sec(latitude) to get gradient per actual meter)
+                    float getElevationGrad(out vec2 grad) {
+                        vec2 st = currentRasterUV(ELEVATION_INDEX);
+                        vec2 texwh = rasterPixelSize(ELEVATION_INDEX);
+                        vec2 duv = 1./texwh;
+                        vec2 ij = st * texwh;
+                        // this fixes seams on raster tiles, but adds seams in polygons!
+                        //if(ij.x < -0.5 || ij.x > texwh.x+0.5 || ij.y < -0.5 || ij.y > texwh.y+0.5)
+                        //  discard;
+                        vec2 cen_ij = floor(ij) + 0.5;
+                        vec2 uv = cen_ij*duv;
+                        float h00 = getElevationAt(uv - duv);
+                        float h01 = getElevationAt(uv + vec2(-duv.x, 0.));
+                        float h02 = getElevationAt(uv + vec2(-duv.x, duv.y));
+                        float h10 = getElevationAt(uv + vec2(0., -duv.y));
+                        float h11 = getElevationAt(uv);
+                        float h12 = getElevationAt(uv + vec2(0., duv.y));
+                        float h20 = getElevationAt(uv + vec2(duv.x, -duv.y));
+                        float h21 = getElevationAt(uv + vec2(duv.x, 0.));
+                        float h22 = getElevationAt(uv + duv);
+                        // handle edge of tile by extrapolating
+                        bvec2 bot = lessThan(cen_ij, vec2(1.));
+                        bvec2 top = greaterThan(cen_ij + 1., texwh);
+                        if(bot.x) { h00 = 2.*h10 - h20; h01 = 2.*h11 - h21; h02 = 2.*h12 - h22; }
+                        if(top.x) { h20 = 2.*h10 - h00; h21 = 2.*h11 - h01; h22 = 2.*h12 - h02; }
+                        if(bot.y) { h00 = 2.*h01 - h02; h10 = 2.*h11 - h12; h20 = 2.*h21 - h22; }
+                        if(top.y) { h02 = 2.*h01 - h00; h12 = 2.*h11 - h10; h22 = 2.*h21 - h20; }
+                        // proj meters per elevation tile pixel; note u_tile_origin.w is tile data zoom,
+                        //  u_tile_origin.z is tile styling zoom, u_map_position.z is view zoom (float)
+                        vec2 dxy_elev = 2.*3.141592*6378137.0*exp2(-u_tile_origin.w)*duv/u_raster_offsets[ELEVATION_INDEX].z;
+                        // offset from pixel center
+                        vec2 f = ij - cen_ij;
+                        // 2nd order finite diff - mixed partials needed to (almost) eliminate hillshading pixelation
+                        float ddxy = (h22 - h20 - h02 + h00)/4.;
+                        mat2 curv = mat2(h21 - 2.*h11 + h01, ddxy, ddxy, h12 - 2.*h11 + h10);
+                        // interpolated slope and elevation
+                        vec2 grad0 = vec2(h21 - h01, h12 - h10)/2.0;
+                        grad = (grad0 + curv*f)/dxy_elev;
+                        return h11 + dot(f, grad0) + 0.5*dot(f, curv*f);  // 2nd order does help a bit w/ contour lines
+                    }
+
+                    // Mercator scale factor sec(latitude) (projected meters per meter) at map center; from
+                    //  lat = 2*atan(exp(y/R)) - M_PI/2, sec(lat) = cosh(y/R) (cosh() requires GLSL ES 3)
+                    float mercatorSecLat() {
+                        float unproj = exp(u_map_position.y/6378137.0);
+                        return 0.5*(unproj + 1.0/unproj);
+                    }
+                    #endif

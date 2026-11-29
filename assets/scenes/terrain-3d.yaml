@@ -6,6 +6,9 @@ import:
 global:
     terrain_3d_mixin: terrain-3d
     terrain_3d_scale: 1.0
+    # terrain is clamped to this elevation (m) so ocean is flat w/ bathymetric elevation data (TopoBathy3D);
+    #  also read by app for ElevationManager (label and camera elevation)
+    terrain_3d_min_elev: 0.0
     elevation_sources: [elevation]
     fog_color: '#FFFFFF'
     #show_land_polygons: false  -- set in config updates
@@ -44,7 +47,7 @@ styles:
         shaders:
             defines:
                 TANGRAM_VERTEX_RASTERS: true
-                TANGRAM_MIN_ELEVATION: 0.0
+                TANGRAM_MIN_ELEVATION: global.terrain_3d_min_elev
                 TANGRAM_TERRAIN_SCALE: global.terrain_3d_scale
             blocks:
                 position: |
@@ -55,7 +58,7 @@ styles:
                     // need sufficient offset for proxy levels to prevent terrain poking through level above
                     proxy *= 48.0;
                     #endif
-                    float elev3d = max(getElevation(), TANGRAM_MIN_ELEVATION);
+                    float elev3d = max(getElevation(), float(TANGRAM_MIN_ELEVATION));
                     position.z += float(TANGRAM_TERRAIN_SCALE) * elev3d;
                     v_world_position.z += elev3d;
                     #endif

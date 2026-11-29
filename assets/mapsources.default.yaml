@@ -332,7 +332,7 @@ mapterhorn:
   layer: true
   layers: [hillshade]
   updates:
-    styles.hillshade.shaders.defines.ELEVATION_FLOAT_TEX: false
+    styles.get-elevation.shaders.defines.ELEVATION_FLOAT_TEX: false
     sources.elevation:
       type: Raster
       filtering: nearest

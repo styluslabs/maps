@@ -848,8 +848,10 @@ void MapsApp::mapUpdate(double time)
     tracksDataSource->rasterSources().clear();
     if(terrain3D) {
       auto* elevMgr = map->getScene()->elevationManager();
-      if(elevMgr)
+      if(elevMgr) {
         elevMgr->m_terrainScale = sceneConfig()["global"]["terrain_3d_scale"].as<float>(1.0f);
+        elevMgr->m_minElevation = sceneConfig()["global"]["terrain_3d_min_elev"].as<float>(-FLT_MAX);
+      }
       auto elevsrc = getElevationSource();
       if(elevsrc)
         tracksDataSource->addRasterSource(elevsrc);
