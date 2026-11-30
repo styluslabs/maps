@@ -205,6 +205,8 @@ ifneq ($(PACKAGE_BUILD),)
 endif
 ifneq ($(AUTOMATION),0)
   MODULE_SOURCES += app/src/automation.cpp $(STYLUSLABS_DEPS)/ugui/uidriver.cpp
+  # label text in tangram Labels for `labels` dumps (testing/labels)
+  DEFS += TANGRAM_LABEL_TEXT
 endif
 PACKAGE_CHECK = if grep -q "UI automation: reading commands" $(TGT); then echo "error: $(TGT) includes UI automation"; exit 1; fi
 

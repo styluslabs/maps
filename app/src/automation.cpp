@@ -17,6 +17,8 @@
 #include "util/mapProjection.h"
 #include "view/view.h"
 #include "labels/labelManager.h"
+#include "labels/obbBuffer.h"
+#include "marker/marker.h"
 #include "util/elevationManager.h"
 #include "util/asyncWorker.h"
 #include <thread>
@@ -24,6 +26,7 @@
 #include <memory>
 #include <atomic>
 #include <map>
+#include <unordered_map>
 #include <set>
 #include <algorithm>
 #include <cmath>
@@ -71,6 +74,7 @@ struct MapAutomation
   void applySceneUpdates();
   bool viewComplete();
   std::string dumpMap();
+  bool dumpLabels(const std::string& path);
   void beginPending(double timeoutSecs);
   void endPending() { pending = false; workersIdle.reset(); }
 };
@@ -252,6 +256,110 @@ std::string MapAutomation::dumpMap()
   return out;
 }
 
+static std::string jsonStr(const std::string& s)
+{
+  std::string res = "\"";
+  for(unsigned char c : s) {
+    if(c == '"' || c == '\\') { res += '\\'; res += char(c); }
+    else if(c < 0x20) { res += fstring("\\u%04x", c); }
+    else { res += char(c); }
+  }
+  return res + "\"";
+}
+
+static const char* labelStateStr(Tangram::Label::State s)
+{
+  using L = Tangram::Label;
+  switch(s) {
+  case L::none: return "none";
+  case L::fading_in: return "fading_in";
+  case L::fading_out: return "fading_out";
+  case L::visible: return "visible";
+  case L::sleep: return "sleep";
+  case L::out_of_screen: return "out_of_screen";
+  case L::skip_transition: return "skip_transition";
+  case L::dead: return "dead";
+  default: return "?";
+  }
+}
+
+// JSON dump of labels from the last full LabelManager update (collidable labels only): camera, then one line
+//  per label w/ id, parent (id of label this one is attached to, or -1), text (needs TANGRAM_LABEL_TEXT, else
+//  ""; sprite name for icons), style, type, state, priority, screen position (px, y down) and OBB quads, world
+//  position (projected meters; tile labels only), tile, repeat group; see testing/labels/README.md
+bool MapAutomation::dumpLabels(const std::string& path)
+{
+  using namespace Tangram;
+  MapsApp* app = MapsApp::inst;
+  auto* scene = app->map->getScene();
+  if(!scene || !scene->labelManager()) return false;
+  FILE* f = fopen(path.c_str(), "w");
+  if(!f) return false;
+  auto& view = app->map->getView();
+  auto viewState = view.state();
+  auto pos = app->map->getCameraPosition();
+  fprintf(f, "{\"camera\": {\"lng\": %.7f, \"lat\": %.7f, \"zoom\": %.4f, \"rotation\": %.3f, \"tilt\": %.3f,"
+      " \"width\": %d, \"height\": %d, \"pixel_scale\": %.3f, \"x\": %.3f, \"y\": %.3f},\n \"frame\": %d,\n"
+      " \"labels\": [", pos.longitude, pos.latitude, pos.zoom, pos.rotation*180/M_PI, pos.tilt*180/M_PI,
+      int(view.getWidth()), int(view.getHeight()), view.pixelScale(), view.getPosition().x, view.getPosition().y,
+      framesDrawn);
+  static const char* types[] = {"point", "line", "curved", "debug"};
+  ScreenTransform::Buffer transforms;
+  std::vector<Label::OBB> obbs;
+  const auto& entries = scene->labelManager()->labelEntries();
+  std::unordered_map<const Label*, int> ids;  // id: index in entries, to link child labels (text) to parents
+  for(int ii = 0; ii < int(entries.size()); ++ii) { ids[entries[ii].label] = ii; }
+  const char* sep = "\n";
+  for(int id = 0; id < int(entries.size()); ++id) {
+    auto& entry = entries[id];
+    Label* label = entry.label;
+    if(label->type() == Label::Type::debug) { continue; }
+    // as in LabelManager::drawDebug(): transform and OBB ranges in entry are only valid during update
+    Range transformRange, obbsRange;
+    ScreenTransform transform { transforms, transformRange };
+    const glm::mat4& mvp = entry.tile ? entry.tile->mvp() : entry.marker->modelViewProjectionMatrix();
+    if(!label->updateScreenTransform(mvp, viewState, nullptr, transform)) { continue; }
+    OBBBuffer labelObbs { obbs, obbsRange };
+    label->obbs(transform, labelObbs);
+#ifdef TANGRAM_LABEL_TEXT
+    const std::string& text = label->debugTag;
+#else
+    const std::string text;
+#endif
+    const auto& opts = label->options();
+    glm::vec2 sc = label->screenCenter();
+    auto relIt = label->relative() ? ids.find(label->relative()) : ids.end();
+    fprintf(f, "%s{\"id\": %d, \"parent\": %d, \"text\": %s, \"style\": %s, \"type\": \"%s\", \"state\": \"%s\", \"occluded\": %s,"
+        " \"prio\": %.6g, \"cand\": %.6g, \"x\": %.2f, \"y\": %.2f, \"depth\": %.6g, \"w\": %.1f, \"h\": %.1f,"
+        " \"anchor\": %d, \"child\": %s, \"group\": %zu, \"repeat\": %.1f, \"hash\": %zu, \"proxy\": %s",
+        sep, id, relIt != ids.end() ? relIt->second : -1, jsonStr(text).c_str(), jsonStr(entry.style->getName()).c_str(), types[int(label->type())],
+        labelStateStr(label->state()), label->isOccluded() ? "true" : "false", opts.priority,
+        label->candidatePriority(), sc.x, sc.y, label->screenCoord().z, label->dimension().x,
+        label->dimension().y, label->anchorIndex(), label->isChild() ? "true" : "false", opts.repeatGroup,
+        opts.repeatDistance, label->hash(), entry.proxy ? "true" : "false");
+    if(entry.tile) {
+      glm::vec3 mc = label->modelCenter();
+      glm::dvec2 world = entry.tile->getOrigin() + glm::dvec2(mc.x, mc.y)*entry.tile->getScale();
+      auto id = entry.tile->getID();
+      fprintf(f, ", \"tile\": \"%d/%d/%d\", \"mx\": %.2f, \"my\": %.2f", id.z, id.x, id.y, world.x, world.y);
+    }
+    else if(entry.marker) { fprintf(f, ", \"marker\": %u", entry.marker->id()); }
+    fprintf(f, ", \"obbs\": [");
+    const char* osep = "";
+    for(auto& obb : labelObbs) {
+      const auto& q = obb.getQuad();
+      fprintf(f, "%s[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]", osep, q[0].x, q[0].y, q[1].x, q[1].y,
+          q[2].x, q[2].y, q[3].x, q[3].y);
+      osep = ",";
+    }
+    fprintf(f, "]}");
+    sep = ",\n";
+  }
+  fprintf(f, "\n]}\n");
+  fclose(f);
+  return true;
+}
+
 void MapAutomation::applySceneUpdates()
 {
   MapsApp* app = MapsApp::inst;
@@ -353,8 +461,20 @@ void MapAutomation::addCommands()
 
   // `wait complete`; other wait commands are passed on to UiDriver
   d->addCommand("wait", "wait complete [secs] - until map view is complete (tiles and labels loaded)"
-      " after at least one frame (default timeout 60 s)",
+      " after at least one frame (default timeout 60 s); wait frames <n> - until n more frames are drawn",
       [=](const Args& args, std::string& status, std::string& out) {
+    if(args.size() == 3 && args[1] == "frames") {
+      if(!pending) { beginPending(60); }
+      if(framesDrawn >= pendingStartFrame + atoi(args[2].c_str())) {
+        endPending();
+        return UiDriver::CMD_DONE;
+      }
+      MapsApp::platform->requestRender();
+      if(mSecSinceEpoch() <= pendingUntil) { return UiDriver::CMD_PENDING; }
+      endPending();
+      status = "error: timed out";
+      return UiDriver::CMD_DONE;
+    }
     if(args.size() < 2 || args[1] != "complete") { return UiDriver::CMD_UNHANDLED; }
     if(!pending) { beginPending(args.size() > 2 ? atof(args[2].c_str()) : 60); }
     MapsApp::platform->requestRender();  // app doesn't redraw while idle
@@ -388,6 +508,14 @@ void MapAutomation::addCommands()
       x = atoi(args[2].c_str()); y = atoi(args[3].c_str()); w = atoi(args[4].c_str()); h = atoi(args[5].c_str());
     }
     if(!screenshotPng(args[1].c_str(), x, y, w, h)) { status = "error: unable to write " + args[1]; }
+    return UiDriver::CMD_DONE;
+  });
+
+  d->addCommand("labels", "labels <file.json> - dump labels from last label update (text, state, priority,"
+      " screen and world position, OBBs; see testing/labels/README.md)",
+      [=](const Args& args, std::string& status, std::string& out) {
+    if(args.size() != 2) { status = "error: wrong arguments"; return UiDriver::CMD_DONE; }
+    if(!dumpLabels(args[1])) { status = "error: unable to write " + args[1]; }
     return UiDriver::CMD_DONE;
   });
 
