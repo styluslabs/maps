@@ -383,6 +383,8 @@ styles:
                 u_outline_color: global.color.bldg_3d_line
                 # outline width and strength ramp from (0.75px, 0.3) at z15 to (u_outline_px, 1) at z17
                 u_outline_px: 1.5
+                # oblique lean for overhead camera: horizontal shift (toward screen up-right) per meter of height
+                u_oblique: 0.35
             blocks:
                 # Building outline w/o separate line geometry: walls are invisible (edge-on) for buildings under
                 #  the camera, so push the bottom (z = 0) vertices of walls outward, making each wall an up-facing
@@ -401,6 +403,15 @@ styles:
                             position.xy += mix(0.75, u_outline_px, zf) * u_meters_per_pixel * n.xy;
                         }
                         v_color = mix(v_color, u_outline_color, edgeon * mix(0.3, 1., zf));
+                    }
+                    // Oblique lean (prototype): w/ camera near overhead, shift all vertices by height in a fixed
+                    //  screen direction so walls on one side show as bands (relative heights become visible);
+                    //  fades out as camera tilts (cos(pitch) 0.99 -> 0.94), where real 3D shows walls
+                    {
+                        float ov = smoothstep(0.94, 0.99, (u_view * vec4(0., 0., 1., 0.)).z);
+                        vec2 sx = vec2(u_view[0][0], u_view[1][0]);  // screen x axis in world
+                        vec2 sy = vec2(u_view[0][1], u_view[1][1]);  // screen y axis in world
+                        position.xy += ov * u_oblique * modelPositionBaseZoom().z * u_model[2][2] * normalize(sx + sy);
                     }
                 # worldPosition() will include elevation if 3D enabled, but we only want building height
                 color: |
