@@ -1,0 +1,80 @@
+# ESA WorldCover land cover recoloring
+# - expects base raster (raster index 0) with raw WorldCover class codes (10, 20, ... 90, 95, 100) in red
+#  channel and alpha 0 for no data, e.g., Planetary Computer esa-worldcover w/o colormap_name
+# - source must use `filtering: nearest` since interpolating class codes is meaningless; we instead do bilinear
+#  interpolation of the output colors of the 4 nearest texels ourselves
+# - worldcover-colors entry in mapsources.yaml mixes worldcover-raster into base raster style (raster-0) and
+#  worldcover-hillshade into hillshade style
+
+styles:
+    # common mixin providing worldcoverColor()
+    worldcover-common:
+        shaders:
+            uniforms:
+                u_wc_nodata: global.earth_color
+                # colormap indexed by class code: pixel x = code; codes w/o a rect (incl. 0 = no data) are
+                #  transparent; rects must be exactly 1px wide at integer x so sampling at texel centers (with
+                #  linear filtering) returns exact colors
+                # - https://esa-worldcover.org/en/data-access - official colors in comments
+                # - main classes: cropland, grassland, trees, bare, built-up; grass is yellowish for contrast w/ trees
+                #  (hue difference survives hillshading better than lightness difference), so cropland (often dominant
+                #  over large areas) is a light peach; shrubland olive, bare light grey, built-up grey
+                # - CIEDE2000: tree/grass 12.5, grass/crop 15.9, tree/crop 23.3, crop/built 11.5, built/bare only 5.9;
+                #  rare classes may be similar
+                u_wc_colormap: |
+                    data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="101" height="1">
+                      <rect x="10" y="0" width="1" height="1" fill="#A8CC8C" /> <!-- tree cover (#006400) -->
+                      <rect x="20" y="0" width="1" height="1" fill="#C9D19B" /> <!-- shrubland (#FFBB22) -->
+                      <rect x="30" y="0" width="1" height="1" fill="#ECEFB0" /> <!-- grassland (#FFFF4C) -->
+                      <rect x="40" y="0" width="1" height="1" fill="#F6E0CA" /> <!-- cropland (#F096FF) -->
+                      <rect x="50" y="0" width="1" height="1" fill="#D0CCCC" /> <!-- built-up (#FA0000) -->
+                      <rect x="60" y="0" width="1" height="1" fill="#E2E2DE" /> <!-- bare/sparse vegetation (#B4B4B4) -->
+                      <rect x="70" y="0" width="1" height="1" fill="#F8FAFF" /> <!-- snow and ice (#F0F0F0) -->
+                      <rect x="80" y="0" width="1" height="1" fill="#A6CBEA" /> <!-- permanent water bodies (#0064C8) -->
+                      <rect x="90" y="0" width="1" height="1" fill="#B4DCD2" /> <!-- herbaceous wetland (#0096A0) -->
+                      <rect x="95" y="0" width="1" height="1" fill="#98C4A4" /> <!-- mangroves (#00CF75) -->
+                      <rect x="100" y="0" width="1" height="1" fill="#DCDCC4" /> <!-- moss and lichen (#FAE6A0) -->
+                    </svg>
+            blocks:
+                global: |
+                    #ifdef TANGRAM_FRAGMENT_SHADER
+                    vec4 worldcoverClassColor(vec4 texel) {
+                      float c = floor(texel.r*255. + 0.5);
+                      return texel.a < 0.5 ? vec4(0.) : texture2D(u_wc_colormap, vec2((c + 0.5)/101., 0.5));
+                    }
+
+                    // bilinear interpolation of class colors of 4 nearest texels of raster 0 (sampler array
+                    //  index must be constant in GLSL ES 1.0); no data is filled with earth_color, since both
+                    //  raster-0 (opaque blend) and hillshade (lighting sets alpha = 1) would otherwise show black
+                    vec4 worldcoverColor() {
+                      vec2 px = currentRasterPixel(0) - 0.5;
+                      vec2 p0 = floor(px) + 0.5;
+                      vec2 f = px - floor(px);
+                      vec4 c00 = worldcoverClassColor(sampleRasterAtPixel(0, p0));
+                      vec4 c10 = worldcoverClassColor(sampleRasterAtPixel(0, p0 + vec2(1., 0.)));
+                      vec4 c01 = worldcoverClassColor(sampleRasterAtPixel(0, p0 + vec2(0., 1.)));
+                      vec4 c11 = worldcoverClassColor(sampleRasterAtPixel(0, p0 + vec2(1., 1.)));
+                      vec4 c = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+                      // class colors are opaque and no data is vec4(0), so c is effectively premultiplied
+                      return vec4(c.rgb + u_wc_nodata.rgb*(1. - c.a), 1.);
+                    }
+                    #endif
+
+    # mixin for base raster style (raster-0)
+    worldcover-raster:
+        mix: worldcover-common
+        raster: custom
+        shaders:
+            blocks:
+                color: |
+                    color = worldcoverColor();
+
+    # mixin for hillshade style - replaces color from base raster (replaces mix-base-raster)
+    worldcover-hillshade:
+        mix: worldcover-common
+        shaders:
+            blocks:
+                color: |
+                    #if ELEVATION_INDEX
+                    base_color = worldcoverColor();
+                    #endif

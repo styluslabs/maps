@@ -42,7 +42,7 @@ stylus-worldcover:
     layers:
         - worldcover
         - stylus-osm-terrain
-        - mix-base-raster
+        - worldcover-colors
     updates:
         global.show_trails: true
 
@@ -216,6 +216,17 @@ mix-base-raster:
         styles.hillshade.mix#-1: mix-base-raster
         application.gui_variables.base_mix_color: { label: Base Mix Color, type: color }
 
+# recolor raw WorldCover class codes in base raster and hillshade (see scenes/worldcover.yaml)
+worldcover-colors:
+    title: Worldcover Colors
+    archived: true
+    layer: true
+    scene: scenes/worldcover.yaml
+    layers: [hillshade]
+    updates:
+        styles.raster-0.mix#-1: worldcover-raster
+        styles.hillshade.mix#-1: worldcover-hillshade
+
 refresh-raster-0:
     title: Refresh Base Raster
     archived: true
@@ -231,9 +242,16 @@ worldcover:
     description: 10m landcover (2021) from Sentinel-2
     attribution: |
         ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
-    #filtering: nearest
-    max_zoom: 14
-    url: https://mapproxy.terrascope.be/mapproxy/wmts/esa-worldcover-map-10m-2021-v2_map/webmercator/{z}/{x}/{y}.png
+    # raw class codes (no colormap_name) - must be recolored by worldcover-colors; nearest filtering since
+    #  class codes can't be interpolated
+    # - previous source w/ official colors (rate limited):
+    #  https://mapproxy.terrascope.be/mapproxy/wmts/esa-worldcover-map-10m-2021-v2_map/webmercator/{z}/{x}/{y}.png
+    filtering: nearest
+    # 512px tiles: ~9.5m/px at z13 at equator (data is 10m)
+    max_zoom: 13
+    url: https://planetarycomputer.microsoft.com/api/data/v1/mosaic/aafa19bdf6d1c5d8fd7ba38de326106c/tiles/WebMercatorQuad/{z}/{x}/{y}@2x?assets=map&collection=esa-worldcover&format=png
+    # separate cache from previous RGB tiles
+    cache: worldcover-pc
     updates:
         global.earth_style: translucent-polygons
         #global.show_polygons: false
