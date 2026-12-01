@@ -75,6 +75,8 @@ struct MapAutomation
   bool viewComplete();
   std::string dumpMap();
   bool dumpLabels(const std::string& path);
+  std::string labelRecordDir;  // `labels record <dir>`: dump labels after every frame drawn
+  int labelRecordCount = 0;
   void beginPending(double timeoutSecs);
   void endPending() { pending = false; workersIdle.reset(); }
 };
@@ -299,10 +301,10 @@ bool MapAutomation::dumpLabels(const std::string& path)
   auto viewState = view.state();
   auto pos = app->map->getCameraPosition();
   fprintf(f, "{\"camera\": {\"lng\": %.7f, \"lat\": %.7f, \"zoom\": %.4f, \"rotation\": %.3f, \"tilt\": %.3f,"
-      " \"width\": %d, \"height\": %d, \"pixel_scale\": %.3f, \"x\": %.3f, \"y\": %.3f},\n \"frame\": %d,\n"
-      " \"labels\": [", pos.longitude, pos.latitude, pos.zoom, pos.rotation*180/M_PI, pos.tilt*180/M_PI,
-      int(view.getWidth()), int(view.getHeight()), view.pixelScale(), view.getPosition().x, view.getPosition().y,
-      framesDrawn);
+      " \"width\": %d, \"height\": %d, \"pixel_scale\": %.3f, \"x\": %.3f, \"y\": %.3f,"
+      " \"terrain_3d\": %s},\n \"frame\": %d,\n \"labels\": [", pos.longitude, pos.latitude, pos.zoom,
+      pos.rotation*180/M_PI, pos.tilt*180/M_PI, int(view.getWidth()), int(view.getHeight()), view.pixelScale(),
+      view.getPosition().x, view.getPosition().y, scene->elevationManager() ? "true" : "false", framesDrawn);
   static const char* types[] = {"point", "line", "curved", "debug"};
   ScreenTransform::Buffer transforms;
   std::vector<Label::OBB> obbs;
@@ -512,8 +514,15 @@ void MapAutomation::addCommands()
   });
 
   d->addCommand("labels", "labels <file.json> - dump labels from last label update (text, state, priority,"
-      " screen and world position, OBBs; see testing/labels/README.md)",
+      " screen and world position, OBBs; see testing/labels/README.md); labels record <dir>|stop - dump labels"
+      " after every frame drawn to <dir>/NNN.json (max 1000)",
       [=](const Args& args, std::string& status, std::string& out) {
+    if(args.size() == 3 && args[1] == "record") {
+      labelRecordDir = args[2] == "stop" ? "" : args[2];
+      out = fstring("%d frames", labelRecordCount);
+      labelRecordCount = 0;
+      return UiDriver::CMD_DONE;
+    }
     if(args.size() != 2) { status = "error: wrong arguments"; return UiDriver::CMD_DONE; }
     if(!dumpLabels(args[1])) { status = "error: unable to write " + args[1]; }
     return UiDriver::CMD_DONE;
@@ -589,6 +598,9 @@ void MapAutomation::poll(bool frameDrawn)
   if(frameDrawn) {
     ++framesDrawn;
     if(blankActive) { updateBlank(); }
+    if(!labelRecordDir.empty() && labelRecordCount < 1000) {
+      dumpLabels(fstring("%s/%03d.json", labelRecordDir.c_str(), labelRecordCount++));
+    }
   }
   if(driver) { driver->poll(); }
 }

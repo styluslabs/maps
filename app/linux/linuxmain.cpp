@@ -994,12 +994,15 @@ int main(int argc, char* argv[])
   initBaseDir(argc > 0 ? argv[0] : NULL, automationPath.empty() ? NULL : &testDir);
   MapsApp::loadConfig("");
 
-  // command line args: --<config path> <value>, e.g. --view.zoom 12
+  // command line args: --<config path> <value>, e.g. --view.zoom 12; values starting w/ [ or { are parsed as
+  //  YAML flow collections, e.g. --ui.position "[0, 0, 800, 900]"
   for(size_t argi = 0; argi + 1 < args.size(); argi += 2) {
     YAML::Node* node = NULL;
     if(strncmp(args[argi], "--", 2) == 0 &&
         (node = Tangram::YamlPath(std::string("+") + (args[argi] + 2)).get(MapsApp::config))) {
-      *node = args[argi+1];
+      const char* val = args[argi+1];
+      if(val[0] == '[' || val[0] == '{') { *node = YAML::parse(val); }
+      else { *node = val; }
     }
     else
       LOGE("Unknown command line argument: %s", args[argi]);
