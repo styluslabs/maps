@@ -493,10 +493,25 @@ void MapAutomation::addCommands()
     return UiDriver::CMD_PENDING;
   });
 
+  d->addCommand("draw", "draw on|off - off: frames update map and UI (tile loading, labels, 3D terrain depth) but"
+      " draw nothing, except for screenshots; map selection (picking) needs drawing",
+      [=](const Args& args, std::string& status, std::string& out) {
+    if(args.size() != 2 || (args[1] != "on" && args[1] != "off")) {
+      status = "error: wrong arguments";
+      return UiDriver::CMD_DONE;
+    }
+    MapsApp::noDraw = args[1] == "off";
+    MapsApp::platform->requestRender();
+    return UiDriver::CMD_DONE;
+  });
+
   d->addCommand("screenshot", "screenshot <file.png> [x y w h] - save next frame (or region, in pixels from"
       " top left)", [=](const Args& args, std::string& status, std::string& out) {
     if(args.size() != 2 && args.size() != 6) { status = "error: wrong arguments"; return UiDriver::CMD_DONE; }
-    if(!pending) { beginPending(10); }
+    if(!pending) {
+      beginPending(10);
+      MapsApp::drawNextFrame = true;  // w/ draw off
+    }
     if(framesDrawn == pendingStartFrame) {
       MapsApp::platform->requestRender();
       if(mSecSinceEpoch() <= pendingUntil) { return UiDriver::CMD_PENDING; }

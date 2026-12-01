@@ -62,6 +62,8 @@ SvgGui* MapsApp::gui = NULL;
 bool MapsApp::runApplication = true;
 bool (*MapsApp::startAutomationFn)(const std::string& path) = NULL;
 void (*MapsApp::automationPoll)(bool frameDrawn) = NULL;
+bool MapsApp::noDraw = false;
+bool MapsApp::drawNextFrame = false;
 bool MapsApp::simulateTouch = false;
 bool MapsApp::lowPowerMode = false;
 ThreadSafeQueue< std::function<void()> > MapsApp::taskQueue;
@@ -2574,7 +2576,9 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
   if(!mapdirty && !dirty.isValid())
     return false;
 
-  if(mapsFB) {
+  bool draw = !noDraw || drawNextFrame;
+  drawNextFrame = false;
+  if(draw && mapsFB) {
     int prevFBO = nvgluBindFramebuffer(mapsFB);
     nvgluSetFramebufferSize(mapsFB, fbWidth, fbHeight, mapsFBFlags);
     //Rect scissor = mapsWidget->viewport*gui->paintScale;
@@ -2583,7 +2587,7 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
     //nvgluSetScissor(0, 0, 0, 0);  // disable scissor
     nvgluBlitFramebuffer(nvglFB, prevFBO);  // MSAA resolve
   }
-  else
+  else if(draw)
     map->render();
 
   // selection queries are processed by render(); if nothing selected, tapLocation will still be valid
@@ -2630,8 +2634,10 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
         nvgluBindFBO(prevFBO);
       }
       // have to use shader to blit because glBlitFramebuffer doesn't support blending
-      nvgswuSetBlend(1);
-      nvgswuBlitTex(nvglBlit, nvgluGetTexture(nvglFB), 0);
+      if(draw) {
+        nvgswuSetBlend(1);
+        nvgswuBlitTex(nvglBlit, nvgluGetTexture(nvglFB), 0);
+      }
     }
     else
       painter->endFrame();
@@ -2643,7 +2649,9 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
       painter->targetImage->fillRect(clear, 0);
       painter->endFrame();
     }
-    painter->blitImageToScreen(dirty, true);
+    // screen is stale after frames w/o drawing
+    if(draw)
+      painter->blitImageToScreen(noDraw ? painter->deviceRect : dirty, true);
   }
   FrameInfo::end("UI render");
   return true;

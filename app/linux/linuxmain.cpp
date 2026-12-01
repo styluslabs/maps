@@ -1198,12 +1198,13 @@ int main(int argc, char* argv[])
       processX11Event(&xevent);
     } while(XPending(xDpy));
 
+    bool skipSwap = MapsApp::noDraw && !MapsApp::drawNextFrame;  // drawFrame() clears drawNextFrame
     bool frameDrawn = app->drawFrame(xContext.width, xContext.height);
     // after drawFrame() so view complete check sees new map state, and before swap so screenshot can read the
     //  new frame from back buffer
     if(MapsApp::automationPoll)
       MapsApp::automationPoll(frameDrawn);
-    if(frameDrawn)
+    if(frameDrawn && !skipSwap)
       glXSwapBuffers(xDpy, xWin);
 
     if(takeScreenshot) {

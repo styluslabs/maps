@@ -237,6 +237,11 @@ public:
   // UI automation hooks, set by automation.cpp (only linked into desktop dev builds); NULL otherwise
   static bool (*startAutomationFn)(const std::string& path);
   static void (*automationPoll)(bool frameDrawn);  // call after each iteration of main loop
+  // automation: frames update map (incl. 3D terrain depth pass) and UI but draw nothing to the screen (no map
+  //  render, no blits, no buffer swap), except a frame requested w/ drawNextFrame (e.g. for a screenshot); note
+  //  that map selection (picking) is done by map render
+  static bool noDraw;
+  static bool drawNextFrame;
   static bool simulateTouch;
   static bool lowPowerMode;
   static int prevVersion;
