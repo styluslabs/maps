@@ -173,7 +173,6 @@ global:
         aerialway: 760
         border_inner: 790
         border: 791
-        bldg_3d_line: 799
         bldg_3d: 800
 
     # OSM carto uses the convention that smaller landcover areas are drawn above larger areas
@@ -380,7 +379,29 @@ styles:
         blend_order: -1000
         lighting: vertex
         shaders:
+            uniforms:
+                u_outline_color: global.color.bldg_3d_line
+                # outline width and strength ramp from (0.75px, 0.3) at z15 to (u_outline_px, 1) at z17
+                u_outline_px: 1.5
             blocks:
+                # Building outline w/o separate line geometry: walls are invisible (edge-on) for buildings under
+                #  the camera, so push the bottom (z = 0) vertices of walls outward, making each wall an up-facing
+                #  skirt that shows as a band around the roof, and color edge-on walls w/ outline color.  Leaning
+                #  the top outward instead doesn't work: front face of walls is outside (a_normal is outward) and
+                #  the leaned wall would face down and be culled.  Not drawn for building parts w/ min_height > 0
+                #  or between adjacent buildings of equal height (skirt is under neighbor's roof).
+                position: |
+                    if (a_normal.z < 0.5) {
+                        float zf = clamp((u_map_position.z - 15.)/2., 0., 1.);
+                        vec3 n = vec3(a_normal.xy, 0.);
+                        vec3 vp = (u_view * position).xyz;
+                        vec3 vn = normalize((u_view * vec4(n, 0.)).xyz);
+                        float edgeon = smoothstep(0.85, 1.0, 1. - abs(dot(vn, normalize(vp))));
+                        if (modelPositionBaseZoom().z <= 0.) {
+                            position.xy += mix(0.75, u_outline_px, zf) * u_meters_per_pixel * n.xy;
+                        }
+                        v_color = mix(v_color, u_outline_color, edgeon * mix(0.3, 1., zf));
+                    }
                 # worldPosition() will include elevation if 3D enabled, but we only want building height
                 color: |
                     #ifdef TANGRAM_MODEL_POSITION_BASE_ZOOM_VARYING
@@ -388,11 +409,6 @@ styles:
                     #else
                     color.rgb += vec3(worldPosition().z / 800.);
                     #endif
-
-    heightglowline:
-        base: lines
-        blend_order: -999
-        mix: heightglow
 
     unlit-lines:
         base: lines
@@ -1407,17 +1423,10 @@ layers:
                     extrude: ["min_height", "height"]
                     color: global.color.bldg_3d
                     order: global.order.bldg_3d
-                lines:
-                    style: heightglowline
-                    width: [[15, 1px], [17, 2px]]
-                    color: global.color.bldg_3d_line
-                    order: global.order.bldg_3d_line
-                    extrude: ["min_height", "height"]
             default:
                 filter: { height: false }
                 draw:
                     polygons: { extrude: 3.66 }
-                    lines: { extrude: 3.66 }
 
 
     housenumber:
