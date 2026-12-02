@@ -76,7 +76,7 @@ endif
 CFLAGS += -MMD -MP -Wall -Werror=return-type
 #-Wshadow
 CXX = $(CLANG)
-CXXFLAGS += --std=c++14 -fexceptions -frtti
+CXXFLAGS += --std=c++14 -fexceptions -fno-rtti
 CC = $(CLANG) -x c
 CCFLAGS += --std=c99
 MC = $(CLANG) -x objective-c

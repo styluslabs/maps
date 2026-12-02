@@ -7,13 +7,13 @@ CFLAGS += -MMD -MP -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections
 NDK_PREBUILT := $(wildcard $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/*)
 # C++
 CXX = $(NDK_PREBUILT)/bin/clang++ --target=aarch64-linux-android21
-CXXFLAGS += --std=c++14 -fexceptions -frtti
+CXXFLAGS += --std=c++14 -fexceptions -fno-rtti
 # C
 CC = $(NDK_PREBUILT)/bin/clang --target=aarch64-linux-android21
 CCFLAGS += --std=c99 -Werror=implicit-function-declaration -Werror=int-conversion
 # linker
 LD = $(CXX) -shared
-LDFLAGS += --std=c++14 -static-libstdc++ -fexceptions -frtti -fPIC -fvisibility=hidden -Wl,-soname,$(TARGET) -Wl,--exclude-libs,ALL -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments -Wl,--gc-sections
+LDFLAGS += --std=c++14 -static-libstdc++ -fexceptions -fno-rtti -fPIC -fvisibility=hidden -Wl,-soname,$(TARGET) -Wl,--exclude-libs,ALL -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments -Wl,--gc-sections
 # strip/objcopy; alternatively, we could let gradle strip library
 STRIP = $(NDK_PREBUILT)/bin/llvm-strip -s
 

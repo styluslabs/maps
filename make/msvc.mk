@@ -9,8 +9,8 @@
 CFLAGS = /MT /Zc:preprocessor /utf-8
 # C++
 CXX = cl.exe /nologo
-CXXFLAGS = /std:c++14
-#/GR- /D_HAS_EXCEPTIONS=0
+CXXFLAGS = /std:c++14 /GR-
+#/D_HAS_EXCEPTIONS=0
 # C
 CC = cl.exe /nologo
 CCFLAGS =

@@ -8,8 +8,8 @@ CFLAGS += -MMD -MP -g -march=x86-64-v2 -fno-trapping-math -Wall -Werror=return-t
 #-Wshadow
 # C++; -Wconditionally-supported catches passing non-POD to varargs fn
 CXX = g++
-CXXFLAGS += --std=c++14 -Werror=conditionally-supported -Wno-class-memaccess
-#-fno-rtti -fno-exceptions -Wno-unused-parameter -Wno-unused-function -Wno-unused
+CXXFLAGS += --std=c++14 -fno-rtti -Werror=conditionally-supported -Wno-class-memaccess
+#-fno-exceptions -Wno-unused-parameter -Wno-unused-function -Wno-unused
 # C
 CC = gcc
 CCFLAGS += --std=c99 -Werror=implicit-function-declaration -Werror=int-conversion
