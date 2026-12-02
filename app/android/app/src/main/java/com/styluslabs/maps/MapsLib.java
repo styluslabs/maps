@@ -6,7 +6,7 @@ import android.view.Surface;
 public class MapsLib
 {
   static {
-    // library name set by app/android/config.cmake
+    // library name set by TARGET in Makefile (Android)
     System.loadLibrary("droidmaps");
   }
 
