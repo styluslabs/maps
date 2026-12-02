@@ -137,7 +137,7 @@ The application is provided under the GPL-3.0 license.  The modified Tangram-ES 
 
 ### Internationalization ###
 
-Tangram-ES supports RTL text and complex shaping through Harfbuzz and Freetype.  However, the ugui library used for the GUI does not (yet), so this support is not enabled by default in the application (which incidentally reduces the executable size by almost 50%).  Remove `FONTCONTEXT_STB=1` from `MODULE_DEFS_PUBLIC` in to restore RTL and complex shaping for the map display.  Note that such text will not be displayed correctly in the GUI, e.g., when showing place information.
+Tangram-ES supports RTL text and complex shaping through Harfbuzz and Freetype.  However, the ugui library used for the GUI does not (yet), so this support is not enabled by default in the application (which incidentally reduces the executable size by almost 50%).  The standalone tangram-es CMake build uses the Harfbuzz backend, so RTL and complex shaping can be tested there; the application (make) build always uses the fontstash backend.
 
 
 ### Application data contents ##
