@@ -11,6 +11,7 @@ MODULE_SOURCES = \
   app/src/touchhandler.cpp \
   app/src/tracks.cpp       \
   app/src/trackplot.cpp    \
+  app/src/routeeditor.cpp  \
   app/src/gpxfile.cpp      \
   app/src/util.cpp         \
   app/src/plugins.cpp      \
