@@ -1262,6 +1262,13 @@ std::string MapsApp::elevToStr(double meters)
   return fstring(metricUnits ? "%.0f m" : "%.0f ft", metricUnits ? meters : meters*3.28084);
 }
 
+// m/s -> km/h or mph
+std::string MapsApp::speedToStr(double metersPerSec)
+{
+  double spd = metricUnits ? metersPerSec*3.6 : metersPerSec*2.23694;
+  return fstring(metricUnits ? "%.*f km/h" : "%.*f mph", spd < 10 ? 2 : 1, spd);
+}
+
 std::string MapsApp::distKmToStr(double dist, int prec, int sigdig)
 {
   if(!MapsApp::metricUnits) {

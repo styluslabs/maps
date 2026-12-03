@@ -7,9 +7,8 @@
 #include "isect2d.h"
 #include "glm/vec2.hpp"
 
-class TrackPlot;
+class TrackPlotView;
 class TrackSparkline;
-class TrackSliders;
 class PlatformFile;
 struct Timer;
 
@@ -35,10 +34,6 @@ public:
 
   Widget* tracksPanel = NULL;
 
-  MarkerID trackHoverMarker = 0;
-  MarkerID trackStartMarker = 0;
-  MarkerID trackEndMarker = 0;
-
   std::list<GpxFile> tracks;
   GpxFile recordedTrack;
   GpxFile navRoute;
@@ -60,7 +55,6 @@ private:
   void populateTrackList();
   void populateTrack(GpxFile* track);
   Widget* createTrackEntry(GpxFile* track);
-  Waypoint interpTrack(const std::vector<Waypoint>& locs, double s, size_t* idxout = NULL);
   void setRouteMode(const std::string& mode);
   void addWaypointItem(Waypoint& wp, const std::string& nextuid = {});
   void setPlaceInfoSection(GpxFile* track, const Waypoint& wpt);
@@ -80,7 +74,6 @@ private:
   void createEditDialog();
   void editWaypoint(GpxFile* track, const Waypoint& wpt, std::function<void()> callback);
   void setStatsText(const char* selector, std::string str);
-  void setTrackEdit(bool show);
   bool saveTrack(GpxFile* track);
   enum TrackView_t { TRACK_NONE=-1, TRACK_STATS=0, TRACK_PLOT, TRACK_WAYPTS };
   void setTrackWidgets(TrackView_t view);
@@ -94,7 +87,7 @@ private:
   void updateUndoBtns();
   // UI setup
   void createStatsContent();
-  void createPlotContent();
+  void createPlotView();
   void createWayptContent();
   void createTrackListPanel();
   void createTrackPanel();
@@ -115,7 +108,7 @@ private:
   Widget* archivedPanel = NULL;
   Widget* statsContent = NULL;
   DragDropList* wayptContent = NULL;
-  TrackPlot* trackPlot = NULL;
+  TrackPlotView* plotView = NULL;
   Button* pauseRecordBtn = NULL;
   Button* stopRecordBtn = NULL;
   Button* saveCurrLocBtn = NULL;
@@ -128,16 +121,12 @@ private:
   Button* retryBtn = NULL;
   Button* routeEditBtn = NULL;
   Widget* routeEditTb = NULL;  // AutoAdjContainer w/ route edit toolbar
-  Button* plotVsTimeBtn = NULL;
   Widget* liveStatsRow = NULL;
   Widget* nonliveStatsRow = NULL;
   Widget* wayptTabLabel = NULL;
-  Toolbar* editTrackTb = NULL;
   //Widget* editTrackContent = NULL;
-  TrackSliders* trackSliders = NULL;
   Button* tracksBtn = NULL;
   Button* recordTrackBtn = NULL;
-  Button* plotEditBtn = NULL;
   Button* insertWayptBtn = NULL;
   Button* undoBtn = NULL;
   Button* redoBtn = NULL;
@@ -145,25 +134,18 @@ private:
   std::unique_ptr<FileStream> recordGPXStrm;
   Timer* recordTimer = NULL;
   int pluginFn = 0;
-  std::unique_ptr<GpxFile> origTrack;
   std::string insertionWpt;
   std::string trackSummary;
   TrackStats recordStats;  // incremental stats for recordedTrack while recording
   Timestamp notifyTime = 0;  // last update of recording notification
   size_t sparkRecordPts = SIZE_MAX;  // recorded track size at last sparkline update (SIZE_MAX if other track)
   Timestamp lastTrackPtTime;
-  Waypoint trackHoverLoc = LngLat{0, 0};
-  double sliderPos = 0;
-  double cropStart = 0;
-  double cropEnd = 1;
   double recordLastSave = 0;
-  size_t nElevPending = 0;
   //bool drawTrack = false;
   bool directRoutePreview = false;
   bool tracksDirty = true;
   bool archiveDirty = true;
   bool waypointsDirty = true;
-  bool plotDirty = true;
   bool showAllWaypts = false;
   bool archiveLoaded = false;
   bool tapToAddWaypt = false;

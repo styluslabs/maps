@@ -219,6 +219,7 @@ public:
 
   static std::string elevToStr(double meters);
   static std::string distKmToStr(double dist, int prec = 2, int sigdig = 100);
+  static std::string speedToStr(double metersPerSec);
 
   static MapsApp* inst;
   static Platform* platform;

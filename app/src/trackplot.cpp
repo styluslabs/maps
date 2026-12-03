@@ -1,5 +1,9 @@
 #include "trackplot.h"
 #include "mapsapp.h"
+#include "util.h"
+#include "mapwidgets.h"
+#include "util/mapProjection.h"
+#include "gaml/src/yaml.h"
 #include "usvg/svgpainter.h"
 #include "ulib/stringutil.h"
 
@@ -525,4 +529,370 @@ void TrackSliders::setEditMode(bool editmode)
   startSlider->setVisible(editmode);
   endSlider->setVisible(editmode);
   if(editmode) trackSlider->setVisible(false);
+}
+
+// TrackPlotView
+
+static Waypoint interpLoc(const Waypoint& a, const Waypoint& b, double f)
+{
+  float g = float(f);
+  return Waypoint(Location{
+      f*b.loc.time   + (1-f)*a.loc.time,
+      f*b.loc.lat    + (1-f)*a.loc.lat,
+      f*b.loc.lng    + (1-f)*a.loc.lng,
+      g*b.loc.poserr + (1-g)*a.loc.poserr,
+      f*b.loc.alt    + (1-f)*a.loc.alt,
+      g*b.loc.alterr + (1-g)*a.loc.alterr,
+      g*b.loc.dir    + (1-g)*a.loc.dir,
+      g*b.loc.direrr + (1-g)*a.loc.direrr,
+      g*b.loc.spd    + (1-g)*a.loc.spd,
+      g*b.loc.spderr + (1-g)*a.loc.spderr},
+      f*b.dist + (1-f)*a.dist);
+}
+
+static Waypoint interpTrackDist(const std::vector<Waypoint>& locs, double s, size_t* idxout)
+{
+  double sd = s*locs.back().dist;
+  size_t jj = 0;
+  while(locs[jj].dist < sd) ++jj;
+  if(idxout) *idxout = jj;
+  if(jj == 0) return locs[0];
+  double f = (sd - locs[jj-1].dist)/(locs[jj].dist - locs[jj-1].dist);
+  return interpLoc(locs[jj-1], locs[jj], f);
+}
+
+static Waypoint interpTrackTime(const std::vector<Waypoint>& locs, double s, size_t* idxout)
+{
+  double st = s*locs.back().loc.time + (1-s)*locs.front().loc.time;
+  size_t jj = 0;
+  while(locs[jj].loc.time < st) ++jj;
+  if(idxout) *idxout = jj;
+  double f = (st - locs[jj-1].loc.time)/(locs[jj].loc.time - locs[jj-1].loc.time);
+  return interpLoc(locs[jj-1], locs[jj], f);
+}
+
+Waypoint TrackPlotView::interpTrack(const std::vector<Waypoint>& locs, double s, size_t* idxout)
+{
+  s = std::min(std::max(s, 0.0), 1.0);
+  return trackPlot->plotVsDist ? interpTrackDist(locs, s, idxout) : interpTrackTime(locs, s, idxout);
+}
+
+void TrackPlotView::setTrack(GpxFile* _track)
+{
+  track = _track;
+  plotDirty = track != NULL;
+  if(!track) return;
+  trackPlot->darkMode = MapsApp::config["ui"]["theme"].as<std::string>("") != "light";
+  trackSliders->trackSlider->setVisible(false);  // reset track slider for new track
+}
+
+void TrackPlotView::resetZoom() { trackPlot->zoomScale = 1.0; }
+
+void TrackPlotView::updatePlot(const std::vector<Waypoint>& locs, const std::vector<Waypoint>& wpts)
+{
+  if(!plotDirty || !isVisible()) return;
+  plotDirty = false;
+  // if zoomed and scrolled to end of plot, scroll to include possible new location points
+  if(trackPlot->zoomScale > 1 && trackPlot->zoomOffset == trackPlot->minOffset)
+    trackPlot->zoomOffset = -INFINITY;
+  trackPlot->setTrack(locs, wpts);
+}
+
+void TrackPlotView::setHasTime(bool hastime) { plotVsTimeBtn->setVisible(hastime); }
+
+bool TrackPlotView::isEditing() const { return editTrackTb->isVisible(); }
+
+void TrackPlotView::trackChanged()
+{
+  plotDirty = true;
+  trackPlot->zoomScale = 1.0;
+  if(onTrackChanged) onTrackChanged();  // rebuild marker, update stats
+}
+
+bool TrackPlotView::selectPointNear(LngLat pos)
+{
+  Map* map = MapsApp::inst->map.get();
+  // find the track point closest to chosen position; must be within 10 pixels
+  double mindist = MapProjection::metersPerPixelAtZoom(map->getZoom())*10/1000.0;  // meters to km
+  const Waypoint* closestWpt = NULL;
+  for(const Waypoint& pt : track->activeWay()->pts) {
+    double dist = lngLatDist(pt.lngLat(), pos);
+    if(dist > mindist) continue;
+    mindist = dist;
+    closestWpt = &pt;
+  }
+  if(!closestWpt) return false;
+  trackSliders->trackSlider->setVisible(true);
+  trackSliders->trackSlider->setValue(trackPlot->plotVsDist ? closestWpt->dist/trackPlot->maxDist
+      : closestWpt->loc.time - trackPlot->minTime/(trackPlot->maxTime - trackPlot->minTime));
+  return true;
+}
+
+void TrackPlotView::setEditMode(bool show)
+{
+  Map* map = MapsApp::inst->map.get();
+  if(show == editTrackTb->isVisible()) return;
+  if(show && (!isVisible() || (canEdit && !canEdit()))) return;
+  plotEditBtn->setChecked(show);
+  editTrackTb->setVisible(show);
+  trackSliders->setEditMode(show);
+  map->markerSetVisible(trackHoverMarker, !show);
+  if(show) {
+    trackSliders->setCropHandles(0, 1, SliderHandle::FORCE_UPDATE);
+    origTrack = std::make_unique<GpxFile>(*track);
+  }
+  else {
+    map->markerSetVisible(trackStartMarker, false);
+    map->markerSetVisible(trackEndMarker, false);
+    if(origTrack) {
+      *track = std::move(*origTrack);
+      origTrack.reset();
+      trackChanged();
+    }
+  }
+}
+
+void TrackPlotView::cropSliderChanged()
+{
+  Map* map = MapsApp::inst->map.get();
+  Waypoint startloc = interpTrack(track->activeWay()->pts, std::min(cropStart, cropEnd));
+  if(trackStartMarker == 0) {
+    trackStartMarker = map->markerAdd();
+    map->markerSetPoint(trackStartMarker, startloc.lngLat());  // must set geometry before properties
+    map->markerSetProperties(trackStartMarker, {{{"color", "#00C000"}}});
+    map->markerSetStylingFromPath(trackStartMarker, "layers.track-marker.draw.marker");
+  } else {
+    map->markerSetVisible(trackStartMarker, true);
+    map->markerSetPoint(trackStartMarker, startloc.lngLat());
+  }
+  Waypoint endloc = interpTrack(track->activeWay()->pts, std::max(cropStart, cropEnd));
+  if(trackEndMarker == 0) {
+    trackEndMarker = map->markerAdd();
+    map->markerSetPoint(trackEndMarker, endloc.lngLat());  // must set geometry before properties
+    map->markerSetProperties(trackEndMarker, {{{"color", "#FF0000"}}});
+    map->markerSetStylingFromPath(trackEndMarker, "layers.track-marker.draw.marker");
+  } else {
+    map->markerSetVisible(trackEndMarker, true);
+    map->markerSetPoint(trackEndMarker, endloc.lngLat());
+  }
+}
+
+TrackPlotView::TrackPlotView() : Widget(new SvgG)
+{
+  node->addClass("col-layout");
+  node->setAttribute("box-anchor", "fill");
+  node->setAttribute("layout", "flex");
+  node->setAttribute("flex-direction", "column");
+
+  Button* vertAxisSelBtn = createToolbutton(uiIcon("chevron-down"), "Altitude", true);
+  vertAxisSelBtn->node->selectFirst(".toolbutton-content")->setAttribute("flex-direction", "row-reverse");
+  Menu* vertAxisMenu = createMenu(Menu::VERT_LEFT);
+  vertAxisSelBtn->setMenu(vertAxisMenu);
+  Button* plotAltiBtn = createCheckBoxMenuItem("Altitude");
+  Button* plotSpeedBtn = createCheckBoxMenuItem("Speed");
+  vertAxisMenu->addItem(plotAltiBtn);
+  vertAxisMenu->addItem(plotSpeedBtn);
+  plotAltiBtn->setChecked(true);
+
+  Button* horzAxisSelBtn = createToolbutton(uiIcon("chevron-down"), "Distance", true);
+  horzAxisSelBtn->node->selectFirst(".toolbutton-content")->setAttribute("flex-direction", "row-reverse");
+  Button* plotVsDistBtn = createCheckBoxMenuItem("Distance", "#radiobutton");
+  plotVsTimeBtn = createCheckBoxMenuItem("Time", "#radiobutton");
+  Menu* horzAxisMenu = createMenu(Menu::VERT_LEFT);
+  horzAxisSelBtn->setMenu(horzAxisMenu);
+  horzAxisMenu->addItem(plotVsDistBtn);
+  horzAxisMenu->addItem(plotVsTimeBtn);
+  plotVsDistBtn->setChecked(true);
+
+  plotAltiBtn->onClicked = [=](){
+    plotAltiBtn->setChecked(!plotAltiBtn->isChecked());
+    trackPlot->plotAlt = plotAltiBtn->isChecked();
+    if(!trackPlot->plotAlt && !trackPlot->plotSpd) {
+      trackPlot->plotSpd = true;
+      plotSpeedBtn->setChecked(true);
+    }
+    vertAxisSelBtn->setTitle(trackPlot->plotAlt && trackPlot->plotSpd ?
+        "Altitude, Speed" : (trackPlot->plotAlt ? "Altitude" : "Speed"));
+    trackPlot->redraw();
+  };
+
+  plotSpeedBtn->onClicked = [=](){
+    plotSpeedBtn->setChecked(!plotSpeedBtn->isChecked());
+    trackPlot->plotSpd = plotSpeedBtn->isChecked();
+    if(!trackPlot->plotAlt && !trackPlot->plotSpd) {
+      trackPlot->plotAlt = true;
+      plotAltiBtn->setChecked(true);
+    }
+    vertAxisSelBtn->setTitle(trackPlot->plotAlt && trackPlot->plotSpd ?
+        "Altitude, Speed" : (trackPlot->plotAlt ? "Altitude" : "Speed"));
+    trackPlot->redraw();
+  };
+
+  auto horzAxisSelFn = [=](bool vsdist){
+    trackPlot->plotVsDist = vsdist;
+    plotVsDistBtn->setChecked(vsdist);
+    plotVsTimeBtn->setChecked(!vsdist);
+    horzAxisSelBtn->setTitle(trackPlot->plotVsDist ? "Distance" : "Time");
+    trackPlot->redraw();
+  };
+  plotVsTimeBtn->onClicked = [=](){ horzAxisSelFn(false); };
+  plotVsDistBtn->onClicked = [=](){ horzAxisSelFn(true); };
+
+  plotEditBtn = createToolbutton(uiIcon("edit"), "Edit Track");
+  plotEditBtn->onClicked = [=](){ setEditMode(!editTrackTb->isVisible()); };
+
+  Toolbar* axisSelRow = createToolbar(
+      {vertAxisSelBtn, new TextBox(createTextNode("vs.")), horzAxisSelBtn, createStretch(), plotEditBtn});
+
+  trackPlot = new TrackPlot();
+  trackPlot->node->addClass("scrollwidget-var-height");  // MapsApp::setWindowLayout() will set hfill or fill
+  // trackSliders is container for trackPlot and slider handles
+  trackSliders = createTrackSliders(trackPlot, 17, 21);
+  trackPlot->sliders = trackSliders;
+
+  trackSliders->startSlider->onValueChanged = [=](real val){
+    cropStart = trackPlot->plotPosToTrackPos(val);
+    cropSliderChanged();
+  };
+  trackSliders->endSlider->onValueChanged = [=](real val){
+    cropEnd = trackPlot->plotPosToTrackPos(val);
+    cropSliderChanged();
+  };
+
+  Button* savePlotEdit = createToolbutton(uiIcon("save"), "Save...", true);
+  savePlotEdit->onClicked = [=](){ if(onSave) onSave(); };
+
+  Button* cancelPlotEdit = createToolbutton(uiIcon("cancel"), "Cancel");
+  cancelPlotEdit->onClicked = [=](){ setEditMode(false); };
+
+  Button* cropTrackBtn = createToolbutton(uiIcon("crop-outer"), "Crop", true);
+  cropTrackBtn->onClicked = [=](){
+    auto& locs = track->activeWay()->pts;
+    std::vector<Waypoint> newlocs;
+    size_t startidx, endidx;
+    newlocs.push_back(interpTrack(locs, std::min(cropStart, cropEnd), &startidx));
+    auto endloc = interpTrack(locs, std::max(cropStart, cropEnd), &endidx);
+    newlocs.insert(newlocs.end(), locs.begin() + startidx, locs.begin() + endidx);
+    newlocs.push_back(endloc);
+    locs.swap(newlocs);
+    cropStart = 0;  cropEnd = 1;
+    trackChanged();
+  };
+
+  Button* deleteSegmentBtn = createToolbutton(uiIcon("crop-inner"), "Excise", true);
+  deleteSegmentBtn->onClicked = [=](){
+    auto& locs = track->activeWay()->pts;
+    std::vector<Waypoint> newlocs;
+    size_t startidx, endidx;
+    if(std::min(cropStart, cropEnd) > 0) {
+      auto startloc = interpTrack(locs, std::min(cropStart, cropEnd), &startidx);
+      newlocs.insert(newlocs.end(), locs.begin(), locs.begin() + startidx);
+      newlocs.push_back(startloc);
+    }
+    if(std::max(cropStart, cropEnd) < 1) {
+      auto endloc = interpTrack(locs, std::max(cropStart, cropEnd), &endidx);
+      newlocs.push_back(endloc);
+      newlocs.insert(newlocs.end(), locs.begin() + endidx, locs.end());
+    }
+    locs.swap(newlocs);
+    cropStart = 0; cropEnd = 1;
+    trackChanged();
+  };
+
+  Button* moreTrackOptionsBtn = createToolbutton(uiIcon("overflow"), "More options");
+  Menu* trackPlotOverflow = createMenu(Menu::VERT_LEFT);
+  moreTrackOptionsBtn->setMenu(trackPlotOverflow);
+
+  trackPlotOverflow->addItem("Append", uiIcon("add-track"), [this](){ if(onAppend) onAppend(); });
+
+  trackPlotOverflow->addItem("Reverse", uiIcon("reverse-direction"), [this](){
+    auto& locs = track->activeWay()->pts;
+    std::reverse(locs.begin(), locs.end());
+    trackChanged();
+  });
+
+  trackPlotOverflow->addItem("Set elevation", uiIcon("mountain"), [this](){
+    if(nElevPending > 0) {
+      MapsApp::messageBox("Set elevation", "Previous task still running, please wait and try again.",
+          {"OK"}, [this](std::string) { nElevPending = 0; });  // prevent getting stuck w/ nElevPending > 0
+      return;
+    }
+    GpxFile* elevtrack = track;
+    GpxWay* way = track->activeWay();
+    auto& locs = way->pts;
+    size_t nlocs = locs.size();
+    nElevPending = nlocs;
+    for(size_t ptidx = 0; ptidx < nlocs; ++ptidx) {
+      MapsApp::inst->getElevation(locs[ptidx].lngLat(), [=](double ele){
+        if(track != elevtrack || elevtrack->activeWay() != way || way->pts.size() != nlocs) {
+          LOGW("Set elevation task aborted due to change of track!");
+          --nElevPending;
+          return;
+        }
+        if(!std::isnan(ele)) { way->pts[ptidx].loc.alt = ele; }
+        if(--nElevPending == 0)
+          trackChanged();
+      }, true);  // always call callback so nElevPending is updated
+    }
+  });
+
+  trackPlotOverflow->addItem("Swap route and track", [this](){
+    std::swap(track->routes, track->tracks);
+    trackChanged();
+  });
+
+  editTrackTb = createToolbar({cancelPlotEdit, savePlotEdit, createStretch(), cropTrackBtn, deleteSegmentBtn, moreTrackOptionsBtn});
+  editTrackTb->setVisible(false);
+
+  trackSliders->trackSlider->onValueChanged = [=](real s){
+    Map* map = MapsApp::inst->map.get();
+    if(editTrackTb->isVisible()) return;  // disabled when editing
+    if(s < 0 || s > 1 || !track || !track->activeWay() || track->activeWay()->pts.empty()) {
+      map->markerSetVisible(trackHoverMarker, false);
+      return;
+    }
+    sliderPos = trackPlot->plotPosToTrackPos(s);
+    trackHoverLoc = interpTrack(track->activeWay()->pts, sliderPos);
+    trackPlot->sliderAlt = MapsApp::elevToStr(trackHoverLoc.loc.alt);
+    trackPlot->sliderSpd = MapsApp::speedToStr(trackHoverLoc.loc.spd);
+    if(trackHoverMarker == 0) {
+      trackHoverMarker = map->markerAdd();
+      map->markerSetStylingFromPath(trackHoverMarker, "layers.track-marker.draw.marker");
+    }
+    map->markerSetVisible(trackHoverMarker, true);
+    map->markerSetPoint(trackHoverMarker, trackHoverLoc.lngLat());
+    // or fixed color? or yellow?
+    map->markerSetProperties(trackHoverMarker, {{{"color", track->style}}});
+  };
+
+  trackPlot->onPanZoom = [=](){
+    real start = trackPlot->trackPosToPlotPos(cropStart);
+    real end = trackPlot->trackPosToPlotPos(cropEnd);
+    real pos = trackPlot->trackPosToPlotPos(sliderPos);
+    trackSliders->trackSlider->setValue(pos, SliderHandle::NO_UPDATE);
+    trackSliders->setCropHandles(start, end, SliderHandle::NO_UPDATE);
+  };
+
+  // stack (invisible) sliders on top of plot
+  addWidget(axisSelRow);
+  addWidget(trackSliders);
+  addWidget(editTrackTb);
+
+  addHandler([=](SvgGui* gui, SDL_Event* event) {
+    Map* map = MapsApp::inst->map.get();
+    if(event->type == SvgGui::VISIBLE) {
+      if(plotDirty) {
+        if(track->activeWay())
+          trackPlot->setTrack(track->activeWay()->pts, track->waypoints);
+        else
+          trackPlot->setTrack({}, track->waypoints);
+      }
+      plotDirty = false;
+      map->markerSetVisible(trackHoverMarker, trackSliders->trackSlider->isVisible());
+    }
+    else if(event->type == SvgGui::INVISIBLE) {
+      map->markerSetVisible(trackHoverMarker, false);
+    }
+    return false;
+  });
 }
