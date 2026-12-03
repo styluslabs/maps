@@ -97,6 +97,7 @@ class TrackPlotView : public Widget
 public:
   TrackPlotView();
   void setTrack(GpxFile* track);  // NULL when active track is closed
+  void trackMoved(GpxFile* _track) { track = _track; }  // same track at new address (e.g. route saved)
   void setDirty() { plotDirty = true; }
   void resetZoom();
   // rebuild plot if dirty and plot is shown

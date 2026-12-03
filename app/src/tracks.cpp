@@ -1800,6 +1800,7 @@ void MapsTracks::createWayptContent()
       auto& dest = navRoute.waypoints.back().name;
       tracks.push_back(std::move(navRoute));
       activeTrack = &tracks.back();
+      plotView->trackMoved(activeTrack);
       activeTrack->title = dest.empty() ? "Route" : "Route to " + dest;
       //activeTrack->desc = ftimestr("%F") + trackSummary;
       activeTrack->filename = "";  //saveRouteFile->text();
