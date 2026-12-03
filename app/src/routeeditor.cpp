@@ -251,7 +251,7 @@ static std::string routeStepInstr(const std::string& turn, const std::string& st
 // in the future, we can add support for lat,lng instead of wayptidx and find the nearest route pt
 void RouteEditor::addRouteStep(const char* instr, int rteptidx, const char* turn, const char* street)
 {
-  if(!activeTrack || activeTrack->routes.empty() || activeTrack->routes[0].pts.size() <= rteptidx || rteptidx < 0) return;
+  if(!activeTrack || activeTrack->routes.empty() || rteptidx < 0 || activeTrack->routes[0].pts.size() <= size_t(rteptidx)) return;
   Waypoint& wp = activeTrack->routes[0].pts[rteptidx];
   wp.sym = turn;
   wp.name = street;
@@ -731,10 +731,8 @@ void RouteEditor::addPlaceActions(Toolbar* tb, const Waypoint& hoverLoc)
   Button* addWptBtn = createActionbutton(MapsApp::uiIcon("waypoint"), "Add waypoint", true);
   addWptBtn->onClicked = [=](){
     std::string nm = app->currLocPlaceInfo ? "Location at " + ftimestr("%H:%M:%S %F") : app->pickResultName;
-    Waypoint* wpt = addWaypoint(app->pickResultCoord == hoverLoc.lngLat() ?
+    addWaypoint(app->pickResultCoord == hoverLoc.lngLat() ?
         hoverLoc : Waypoint{app->pickResultCoord, nm, "", app->pickResultProps});
-    //if(wpt)
-    //  setPlaceInfoSection(activeTrack, *wpt);
     onShowTrack(activeTrack);  // go back to waypoint list
   };
 
