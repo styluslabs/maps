@@ -242,7 +242,7 @@ layers:
         draw:
             text:
                 style: contour-labels
-                #priority: global.priority.contour_label
+                priority: global.priority.contour_label
                 # auto forces text to always be oriented uphill, even if upside down on screen
                 angle: auto
                 # text_source: units will append units (m or ft) to label

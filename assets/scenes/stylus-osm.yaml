@@ -256,6 +256,8 @@ global:
         # rivers have many possible label positions w/ limited conflict, whereas lakes have only one label
         water: 220
         waterway: 990
+        # contour labels: priority + age rank (0..3) of seed (see ContourTextStyleBuilder)
+        contour_label: 1000
         # transit line labels
         transit_ref: 190
         transit_ref_tram: 240
