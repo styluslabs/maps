@@ -10,7 +10,7 @@ MODULE_SOURCES = \
   app/src/resources.cpp    \
   app/src/touchhandler.cpp \
   app/src/tracks.cpp       \
-  app/src/trackwidgets.cpp \
+  app/src/trackplot.cpp    \
   app/src/gpxfile.cpp      \
   app/src/util.cpp         \
   app/src/plugins.cpp      \

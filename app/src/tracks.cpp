@@ -5,7 +5,7 @@
 #include "plugins.h"
 #include "mapsearch.h"
 #include "bookmarks.h"
-#include "trackwidgets.h"
+#include "trackplot.h"
 #include "offlinerouter.h"
 #include "touchhandler.h"
 

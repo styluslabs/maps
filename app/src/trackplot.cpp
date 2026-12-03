@@ -1,4 +1,4 @@
-#include "trackwidgets.h"
+#include "trackplot.h"
 #include "mapsapp.h"
 #include "usvg/svgpainter.h"
 #include "ulib/stringutil.h"
