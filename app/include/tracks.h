@@ -44,6 +44,7 @@ public:
   double minTrackDist = 2;  // meters
   double minTrackTime = 5;  // seconds
   float gpsSamplePeriod = 1.0f;  // seconds
+  double vertSpeedWindow = 600;  // seconds; ascent/descent speed while recording is over this window
 
 private:
   void loadTracks(bool archived);

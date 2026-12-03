@@ -317,6 +317,8 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
     trackDescent += std::min(0.0, vert);
     ascentTime += vert > 0 ? vertdt : 0;
     descentTime += vert < 0 ? vertdt : 0;
+    if(windowSecs > 0)
+      vertSteps.push_back({loc.time, vert, vertdt});
     prevVertLoc = ii;
   }
 }
@@ -327,9 +329,22 @@ TrackStats TrackStats::update(std::vector<Waypoint>& locs)
   // commit all but last point
   for(; nextIdx + 1 < locs.size(); ++nextIdx)
     addPoint(locs, nextIdx, false);
+  double tmin = locs.empty() ? 0 : locs.back().loc.time - windowSecs;
+  // committed steps outside window can be discarded since window only moves forward (assuming time order)
+  while(!vertSteps.empty() && vertSteps.front().time <= tmin)
+    vertSteps.pop_front();
   TrackStats res = *this;
   if(locs.size() > 1)
     res.addPoint(locs, locs.size() - 1, true);
+  for(const VertStep& step : res.vertSteps) {
+    // only count the part of step (vertical change over step.dt ending at step.time) inside window
+    double f = step.dt > step.time - tmin ? (step.time - tmin)/step.dt : 1;
+    if(!(f > 0)) continue;  // step outside window (shouldn't happen) or step.dt is 0
+    res.recentAscent += f*std::max(0.0, step.vert);
+    res.recentDescent += f*std::min(0.0, step.vert);
+    res.recentAscentTime += step.vert > 0 ? f*step.dt : 0;
+    res.recentDescentTime += step.vert < 0 ? f*step.dt : 0;
+  }
   return res;
 }
 

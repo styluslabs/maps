@@ -51,7 +51,7 @@ void MapsTracks::updateLocation(const Location& loc)
     plotView->setDirty();
     if(loc.spd > 0 && !recordedTrack.hasSpeed) {  // comparison false for NaN
       recordedTrack.hasSpeed = true;
-      recordStats = TrackStats(true, true, speedInvTau);  // speeds are no longer estimated
+      recordStats = TrackStats(true, true, speedInvTau, vertSpeedWindow);  // speeds are no longer estimated
     }
     double d0 = prev.dist;
     locs.emplace_back(loc);
@@ -525,17 +525,21 @@ void MapsTracks::updateStats(GpxFile* track)
   //sparkStats->selectFirst(".spark-ascent")->setText(("+" + ascentStr).c_str());
   setStatsText(".track-ascent", ascentStr);
 
-  std::string ascentSpdStr = app->metricUnits ? fstring("%.0f m/h", trackAscent/(ascentTime/3600))
-      : fstring("%.0f ft/h", (trackAscent*3.28084)/(ascentTime/3600));
-  setStatsText(".track-ascent-speed", ascentTime > 0 ? ascentSpdStr : notime);
+  // ascent/descent speed; while recording, use recent values (last vertSpeedWindow seconds) to show current rate
+  auto vertSpdStr = [&](double vert, double secs) {
+    if(!(secs > 0)) return std::string(notime);
+    double v = app->metricUnits ? vert : vert*3.28084;
+    return fstring(app->metricUnits ? "%.0f m/h" : "%.0f ft/h", v/(secs/3600));
+  };
+  setStatsText(".track-ascent-speed", isRecording ? vertSpdStr(stats.recentAscent, stats.recentAscentTime)
+      : vertSpdStr(trackAscent, ascentTime));
 
   std::string descentStr = app->elevToStr(trackDescent);  //app->metricUnits ? fstring("%.0f m", trackDescent) : fstring("%.0f ft", trackDescent*3.28084);
   //sparkStats->selectFirst(".spark-descent")->setText(descentStr.c_str());
   setStatsText(".track-descent", descentStr);
 
-  std::string descentSpdStr = app->metricUnits ? fstring("%.0f m/h", trackDescent/(descentTime/3600))
-      : fstring("%.0f ft/h", (trackDescent*3.28084)/(descentTime/3600));
-  setStatsText(".track-descent-speed", descentTime > 0 ? descentSpdStr : notime);
+  setStatsText(".track-descent-speed", isRecording ? vertSpdStr(stats.recentDescent, stats.recentDescentTime)
+      : vertSpdStr(trackDescent, descentTime));
 
   // more stats
   setStatsText(".track-raw-dist", MapsApp::distKmToStr(rawDist/1000));
@@ -791,7 +795,7 @@ void MapsTracks::loadTrackGPX(std::unique_ptr<PlatformFile> file)
 void MapsTracks::startRecording()
 {
   recordTrack = true;
-  recordStats = TrackStats(true, false, speedInvTau);
+  recordStats = TrackStats(true, false, speedInvTau, vertSpeedWindow);
   app->setServiceState(true, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
   std::string timestr = ftimestr("%FT%H.%M.%S");
   FSPath gpxPath(app->baseDir, "tracks/" + timestr + ".gpx");
@@ -1052,7 +1056,7 @@ void MapsTracks::createTrackPanel()
       recordGPXStrm->flush();
     if(recordTrack)
       plotView->setEditMode(false);  // hide track editing controls
-    recordStats = TrackStats(true, recordedTrack.hasSpeed, speedInvTau);  // track may be edited while paused
+    recordStats = TrackStats(true, recordedTrack.hasSpeed, speedInvTau, vertSpeedWindow);  // track may be edited while paused
     app->setServiceState(recordTrack, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
     updateNotification();  // in case app was restarted w/ recording paused
   };

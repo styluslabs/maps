@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include "mapscomponent.h"
 #include "ulib/platformutil.h"
 
@@ -111,6 +112,8 @@ struct GpxFile
 //  once another point is added
 // - update() also sets Waypoint::dist and, if !hasSpeed, Location::spd (estimated speed) for each point
 // - must be reset (by assigning a fresh TrackStats) if any processed points are modified or removed
+// - if windowSecs > 0, recentAscent etc. give ascent/descent over the last windowSecs (relative to time of last
+//  point; points must be in time order), for ascent/descent speed while recording
 struct TrackStats
 {
   // results (meters, seconds, meters/sec)
@@ -121,19 +124,25 @@ struct TrackStats
   double maxSpeed = 0;
   double trackAscent = 0, trackDescent = 0;  // trackDescent <= 0
   double ascentTime = 0, descentTime = 0;
+  double recentAscent = 0, recentDescent = 0;  // only if windowSecs > 0
+  double recentAscentTime = 0, recentDescentTime = 0;
 
   // parameters
   bool isTrack = true;  // false for route
   bool hasSpeed = false;  // points have GPS speed (otherwise speed is estimated from position)
   double speedInvTau = 0.5;  // 1/time constant for estimated speed smoothing
+  double windowSecs = 0;  // window for recentAscent etc.
 
   // state for incremental calculation
   size_t nextIdx = 1;  // next point to commit
   size_t prevDistLoc = 0, prevVertLoc = 0;
   double estSpeed = 0;
+  // vertical steps (time of step, vertical change, time for change) within window, if windowSecs > 0
+  struct VertStep { double time, vert, dt; };
+  std::deque<VertStep> vertSteps;
 
-  TrackStats(bool _isTrack = true, bool _hasSpeed = false, double _speedInvTau = 0.5)
-      : isTrack(_isTrack), hasSpeed(_hasSpeed), speedInvTau(_speedInvTau) {}
+  TrackStats(bool _isTrack = true, bool _hasSpeed = false, double _speedInvTau = 0.5, double _windowSecs = 0)
+      : isTrack(_isTrack), hasSpeed(_hasSpeed), speedInvTau(_speedInvTau), windowSecs(_windowSecs) {}
   TrackStats update(std::vector<Waypoint>& locs);
 
 private:
