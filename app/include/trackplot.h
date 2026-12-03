@@ -13,6 +13,7 @@ public:
   void setTrack(const std::vector<Waypoint>& locs, const std::vector<Waypoint>& wpts);
   real plotPosToTrackPos(real s) const;
   real trackPosToPlotPos(real s) const;
+  void scrollToTrackPos(real s);
 
   std::function<void(real)> onHovered;
   std::function<void()> onPanZoom;

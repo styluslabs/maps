@@ -91,6 +91,17 @@ real TrackPlot::trackPosToPlotPos(real s) const
   return zoomScale*(s + zoomOffset/w);
 }
 
+// if zoomed in, pan plot as needed to show track position s (0 to 1), centering it
+void TrackPlot::scrollToTrackPos(real s)
+{
+  real p = trackPosToPlotPos(s);
+  if(p >= 0 && p <= 1) return;
+  real w = plotVsDist ? maxDist : maxTime - minTime;
+  zoomOffset = (0.5/zoomScale - s)*w;
+  updateZoomOffset(0);  // clamp offset
+  redraw();
+}
+
 void TrackPlot::setTrack(const std::vector<Waypoint>& locs, const std::vector<Waypoint>& wpts)
 {
   double prevTrackDist = maxDist, prevTrackTime = maxTime - minTime;
@@ -622,9 +633,11 @@ bool TrackPlotView::selectPointNear(LngLat pos)
     closestWpt = &pt;
   }
   if(!closestWpt) return false;
+  double s = trackPlot->plotVsDist ? closestWpt->dist/trackPlot->maxDist
+      : (closestWpt->loc.time - trackPlot->minTime)/(trackPlot->maxTime - trackPlot->minTime);
+  trackPlot->scrollToTrackPos(s);
   trackSliders->trackSlider->setVisible(true);
-  trackSliders->trackSlider->setValue(trackPlot->plotVsDist ? closestWpt->dist/trackPlot->maxDist
-      : closestWpt->loc.time - trackPlot->minTime/(trackPlot->maxTime - trackPlot->minTime));
+  trackSliders->trackSlider->setValue(trackPlot->trackPosToPlotPos(s));
   return true;
 }
 
