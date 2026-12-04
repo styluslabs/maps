@@ -54,6 +54,7 @@ import android.content.IntentFilter;
 import android.location.Location;
 import android.location.LocationManager;
 import android.location.LocationListener;
+import android.location.LocationRequest;
 import android.location.GnssStatus;
 import android.location.GpsStatus;
 import android.location.GpsSatellite;
@@ -268,7 +269,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
         locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 1, this);
         //locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 0, 1, this);
         if(locationManager.getProvider("fused") != null) {
-          locationManager.requestLocationUpdates("fused", 0, 1, this);
+          requestFusedUpdates(this, locationManager, 0, 1, this);
           lastLocation = locationManager.getLastKnownLocation("fused");
         }
         else
@@ -396,6 +397,20 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
         startService(new Intent(getApplicationContext(), MapsService.class).setAction(MapsService.STOP_RECORDING));
       }
      } });
+  }
+
+  // requestLocationUpdates(provider, minTime, minDistance, listener) gives BALANCED quality, so fused provider might
+  //  not use GPS or other sensors; LocationRequest w/ quality for LocationManager requires API 31 (Android 12)
+  public static void requestFusedUpdates(Context ctx, LocationManager lm, long intervalMsec, float minDistance,
+      LocationListener listener)
+  {
+    if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      LocationRequest req = new LocationRequest.Builder(intervalMsec)
+          .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setMinUpdateDistanceMeters(minDistance).build();
+      lm.requestLocationUpdates("fused", req, ctx.getMainExecutor(), listener);
+    }
+    else
+      lm.requestLocationUpdates("fused", intervalMsec, minDistance, listener);
   }
 
   public static void updateLocation(Location loc, boolean hasfix)

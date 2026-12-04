@@ -50,7 +50,7 @@ public class MapsService extends Service implements LocationListener
     long intervalMsec = (long)(minInterval*1000);
     locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMsec, minDistance, this);
     if(locationManager.getProvider("fused") != null) {
-      locationManager.requestLocationUpdates("fused", intervalMsec, minDistance, this);
+      MapsActivity.requestFusedUpdates(this, locationManager, intervalMsec, minDistance, this);
     //  onLocationChanged(locationManager.getLastKnownLocation("fused"));
     }
     //else
