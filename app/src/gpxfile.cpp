@@ -335,6 +335,8 @@ void TrackStats::addVertStep(const std::vector<Waypoint>& locs, size_t from, siz
   else {
     double verterr = loc.alterr + locs[from].loc.alterr;
     verterr = verterr > 0 ? verterr : 20;
+    // TODO: this only excludes flat section at start of step; flat sections and stops within step are counted, so
+    //  ascent/descent speed is ~25% low vs. DEM-based climbing time for some tracks (see ~/maps/testdata)
     for(size_t jj = from; jj < to; ++jj) {
       // idea here is to try to exclude flat sections
       if(std::abs(loc.alt - locs[jj+1].loc.alt) <= verterr) {
