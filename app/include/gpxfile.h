@@ -137,6 +137,9 @@ struct TrackStats
   // state for incremental calculation
   size_t nextIdx = 1;  // next point to commit
   size_t prevDistLoc = 0, prevVertLoc = 0;
+  size_t extVertLoc = 0;  // extreme of current vertical run (max if climbing, min if descending)
+  int vertDir = 0;  // direction of current vertical run (0 before first vertical step)
+  double runVert = 0, runTime = 0;  // vertical change and time of steps in current run
   double estSpeed = 0;
   // vertical steps (time of step, vertical change, time for change) within window, if windowSecs > 0
   struct VertStep { double time, vert, dt; };
@@ -148,6 +151,7 @@ struct TrackStats
 
 private:
   void addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast);
+  void addVertStep(const std::vector<Waypoint>& locs, size_t from, size_t to, bool partial);
 };
 
 namespace pugi { class xml_node; }

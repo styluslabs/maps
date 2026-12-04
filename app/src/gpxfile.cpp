@@ -305,24 +305,52 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
     loc.spd = estSpeed;
   maxSpeed = std::max(double(loc.spd), maxSpeed);
 
+  if(vertDir != 0 && (loc.alt - locs[extVertLoc].loc.alt)*vertDir > 0)
+    extVertLoc = ii;
   verterr = verterr > 0 ? verterr : 20;
   if(std::abs(vert) > verterr) {
-    double vertdt = dt;  //loc.time - locs[prevVertLoc].loc.time;
-    for(size_t jj = prevVertLoc; jj < ii; ++jj) {
+    if(vert*vertDir < 0) {
+      // direction reversed: count rest of run up to its extreme and measure new step from the extreme, so that
+      //  up to verterr isn't lost at each end of every climb and descent
+      if(extVertLoc != prevVertLoc)
+        addVertStep(locs, prevVertLoc, extVertLoc, true);
+      runVert = runTime = 0;
+      prevVertLoc = extVertLoc;
+    }
+    addVertStep(locs, prevVertLoc, ii, false);
+    vertDir = vert > 0 ? 1 : -1;
+    prevVertLoc = extVertLoc = ii;
+  }
+}
+
+// count vertical change from point `from` to point `to`; partial step (rest of run up to extreme, smaller than
+//  threshold) is assumed to have same rate as rest of run, so e.g. a stop at top of a climb isn't counted
+void TrackStats::addVertStep(const std::vector<Waypoint>& locs, size_t from, size_t to, bool partial)
+{
+  const Location& loc = locs[to].loc;
+  double vert = loc.alt - locs[from].loc.alt;
+  double vertdt = 0;
+  if(partial)
+    vertdt = runVert != 0 ? vert*runTime/runVert : 0;
+  else {
+    double verterr = loc.alterr + locs[from].loc.alterr;
+    verterr = verterr > 0 ? verterr : 20;
+    for(size_t jj = from; jj < to; ++jj) {
       // idea here is to try to exclude flat sections
       if(std::abs(loc.alt - locs[jj+1].loc.alt) <= verterr) {
         vertdt = loc.time - locs[jj].loc.time;
         break;
       }
     }
-    trackAscent += std::max(0.0, vert);
-    trackDescent += std::min(0.0, vert);
-    ascentTime += vert > 0 ? vertdt : 0;
-    descentTime += vert < 0 ? vertdt : 0;
-    if(windowSecs > 0)
-      vertSteps.push_back({loc.time, vert, vertdt});
-    prevVertLoc = ii;
+    runVert += vert;
+    runTime += vertdt;
   }
+  trackAscent += std::max(0.0, vert);
+  trackDescent += std::min(0.0, vert);
+  ascentTime += vert > 0 ? vertdt : 0;
+  descentTime += vert < 0 ? vertdt : 0;
+  if(windowSecs > 0)
+    vertSteps.push_back({loc.time, vert, vertdt});
 }
 
 TrackStats TrackStats::update(std::vector<Waypoint>& locs)
@@ -336,12 +364,16 @@ TrackStats TrackStats::update(std::vector<Waypoint>& locs)
   while(!vertSteps.empty() && vertSteps.front().time <= tmin)
     vertSteps.pop_front();
   TrackStats res = *this;
-  if(locs.size() > 1)
+  if(locs.size() > 1) {
     res.addPoint(locs, locs.size() - 1, true);
+    // include current run up to its extreme
+    if(res.vertDir != 0 && res.extVertLoc != res.prevVertLoc)
+      res.addVertStep(locs, res.prevVertLoc, res.extVertLoc, true);
+  }
   for(const VertStep& step : res.vertSteps) {
     // only count the part of step (vertical change over step.dt ending at step.time) inside window
+    if(step.time <= tmin) continue;  // possible for current run (added above)
     double f = step.dt > step.time - tmin ? (step.time - tmin)/step.dt : 1;
-    if(!(f > 0)) continue;  // step outside window (shouldn't happen) or step.dt is 0
     res.recentAscent += f*std::max(0.0, step.vert);
     res.recentDescent += f*std::min(0.0, step.vert);
     res.recentAscentTime += step.vert > 0 ? f*step.dt : 0;
