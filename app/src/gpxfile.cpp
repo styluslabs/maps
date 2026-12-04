@@ -290,7 +290,9 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
   else if(dist > disterr/2 || islast) {  // be more generous with distance than vert
     double tdist = loc.time - locs[prevDistLoc].loc.time;
     trackDist += dist;
-    movingTime += std::min(10.0, tdist);
+    // limit time for move to time at minMovingSpeed (but at least 10 s) to exclude stops; a fixed 10 s limit
+    //  undercounted slow movement w/ large position error
+    movingTime += std::min(tdist, std::max(10.0, dist/minMovingSpeed));
 
     if(!hasSpeed) {
       double a = std::exp(-dt*speedInvTau);

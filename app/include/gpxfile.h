@@ -132,6 +132,7 @@ struct TrackStats
   bool hasSpeed = false;  // points have GPS speed (otherwise speed is estimated from position)
   double speedInvTau = 0.5;  // 1/time constant for estimated speed smoothing
   double windowSecs = 0;  // window for recentAscent etc.
+  static constexpr double minMovingSpeed = 0.5;  // m/s; limits time counted as moving for each move
 
   // state for incremental calculation
   size_t nextIdx = 1;  // next point to commit
