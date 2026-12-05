@@ -60,9 +60,26 @@ jobs:
       with:
         distribution: 'zulu'
         java-version: '17'
+    # signed w/ Stylus Labs nightly key (repo secrets; local copy ~/styluslabs-nightly.jks) so CI APKs update over
+    #  each other and over local builds; w/o secrets (e.g. PR from a fork), debug key
     - name: Gradle Assemble
-      run: ./gww printSdkVersions assembleRelease
       working-directory: app/android
+      env:
+        NIGHTLY_KEYSTORE_BASE64: ${{ secrets.STYLUSLABS_NIGHTLY_KEYSTORE_BASE64 }}
+        ORG_GRADLE_PROJECT_signingStorePassword: ${{ secrets.STYLUSLABS_NIGHTLY_KEYSTORE_PASSWORD }}
+      run: |
+        if [ -n "$NIGHTLY_KEYSTORE_BASE64" ]; then
+          echo "$NIGHTLY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nightly.jks"
+          ./gww printSdkVersions assembleRelease -PsigningStoreFile="$RUNNER_TEMP/nightly.jks"
+          rm -f "$RUNNER_TEMP/nightly.jks"
+        else
+          echo "::warning title=Android signing::no nightly key secrets - APK signed w/ debug key"
+          ./gww printSdkVersions assembleRelease
+        fi
+        # print signing certificate (non-fatal)
+        apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+        { [ -n "$apksigner" ] && "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -E "DN:|SHA-256"; } \
+          || echo "::warning title=Android signing::could not print APK signing certificate"
     - name: Upload release APK
       uses: actions/upload-artifact@v4
       with:
