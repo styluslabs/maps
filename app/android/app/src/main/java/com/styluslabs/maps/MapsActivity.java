@@ -63,16 +63,21 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.GeomagneticField;
+import com.styluslabs.ugui.MainActivity;
 import com.mapzen.tangram.FontConfig;
 import com.mapzen.tangram.networking.HttpHandler;
 import com.mapzen.tangram.networking.DefaultHttpHandler;
 
 
-public class MapsActivity extends Activity implements GpsStatus.Listener, LocationListener, SensorEventListener
+// platform layer (surface, input, soft keyboard, clipboard, etc.) is com.styluslabs.ugui.MainActivity
+public class MapsActivity extends MainActivity implements GpsStatus.Listener, LocationListener, SensorEventListener
 {
-  MapsView mMapsView;
-  private ViewGroup mLayout;
-  private DummyEdit mTextEdit;
+  static {
+    // library name set by TARGET in Makefile (Android)
+    System.loadLibrary("droidmaps");
+  }
+
+  private String extPath;
   private LocationManager locationManager;
   private SensorManager mSensorManager;
   private GnssStatus.Callback mGnssStatusCallback;
@@ -99,8 +104,6 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
   @Override
   protected void onCreate(Bundle icicle)
   {
-    super.onCreate(icicle);
-
     // this doesn't seem to detect problems in dependencies (e.g. OkHttp)
     //android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder() ...
 
@@ -109,9 +112,11 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     String extMediaPath = getExternalMediaDirs()[0].getAbsolutePath() + "/files";
     String extFilesPath = getExternalFilesDir(null).getAbsolutePath();
     File mediacfgfile = new File(extMediaPath + "/config.yaml");
-    String extPath = mediacfgfile.exists() ? extMediaPath : extFilesPath;
+    extPath = mediacfgfile.exists() ? extMediaPath : extFilesPath;
 
+    // must be called before MainActivity.onCreate(), which starts app thread on first call
     MapsLib.init(this, getAssets(), extPath, BuildConfig.VERSION_CODE);
+    super.onCreate(icicle);
 
     httpHandler = new DefaultHttpHandler();
 
@@ -136,15 +141,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
       };
     }
 
-    mMapsView = new MapsView(getApplication());
-    mLayout = new RelativeLayout(this);
-    mLayout.addView(mMapsView);
-    mTextEdit = new DummyEdit(this);
-    mLayout.addView(mTextEdit, new RelativeLayout.LayoutParams(0, 0));
-    setContentView(mLayout);
     setEdgeToEdge();
-    //setContentView(mMapsView);
-    //mGLSurfaceView.setRenderMode(MapsView.RENDERMODE_WHEN_DIRTY);
     onNewIntent(getIntent());
 
     // detect location enabled/disabled
@@ -169,6 +166,19 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
         }
       }, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
   }
+
+  // path for SDL_AndroidGetExternalStoragePath()
+  @Override
+  protected String getExtFilesPath() { return extPath; }
+
+  // if user closes app (swipes off recent apps) while recording track, keep app running (MapsService); next
+  //  onCreate() reattaches to it
+  @Override
+  protected boolean exitOnDestroy() { return false; }
+
+  // only back key is sent to app; others get default handling (e.g. media keys from headset)
+  @Override
+  protected boolean sendKeyToApp(int keyCode) { return keyCode == KeyEvent.KEYCODE_BACK; }
 
   @Override
   protected void onNewIntent(Intent intent)  // refs: Write MainActivity.java
@@ -250,7 +260,6 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     super.onPause();
     if(sensorsEnabled)
       stopSensors();
-    MapsLib.onPause();
   }
 
   @Override
@@ -259,7 +268,6 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     super.onResume();
     if(sensorsEnabled)
       startSensors();
-    MapsLib.onResume();
   }
 
   // refs:
@@ -680,26 +688,6 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     }
   }
 
-  public void openUrl(String url)
-  {
-    try {
-      if("/".equals(url.substring(0,1))) {
-        String authority = getApplicationContext().getPackageName() + ".fileprovider";
-        File file = new File(url);
-        Uri uri = FileProvider.getUriForFile(this, authority, file);
-        Intent viewUrlIntent = new Intent(Intent.ACTION_VIEW, uri);
-        viewUrlIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(viewUrlIntent);
-      }
-      else {
-        Intent viewUrlIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        startActivity(viewUrlIntent);
-      }
-    } catch(Exception e) {
-      Log.v("Tangram", "Error opening " + url + ": ", e);
-    }
-  }
-
   private static final int ID_OPEN_DOCUMENT = 2;
   private static final int ID_READ_FOLDER = 3;
   private static final int ID_WRITE_FOLDER = 4;
@@ -793,66 +781,6 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     startActivity(Intent.createChooser(intent, finaltitle));
   }
 
-  public String getClipboard()
-  {
-    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-    if(!clipboard.hasPrimaryClip()) return null;
-    ClipData.Item item = clipboard.getPrimaryClip().getItemAt(0);
-    return item.coerceToText(this).toString();
-  }
-
-  public void setClipboard(String text)
-  {
-    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-    ClipData clip = ClipData.newPlainText("simple text", text);
-    clipboard.setPrimaryClip(clip);
-  }
-
-  // issue is that Views can only be touched from thread that created them, but these methods are called from
-  //  drawFrame() on GL thread
-  public void showTextInput(int x, int y, int w, int h)
-  {
-    runOnUiThread(new Runnable() { @Override public void run() { _showTextInput(x,y,w,h); } });
-  }
-
-  // ref: SDL SDLActivity.java
-  private void _showTextInput(int x, int y, int w, int h)
-  {
-    ///Log.v("Tangram", "_showTextInput");
-    RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(w, h + 15);  //HEIGHT_PADDING);
-    params.leftMargin = x;
-    params.topMargin = y;
-    mTextEdit.setLayoutParams(params);
-    mTextEdit.setVisibility(View.VISIBLE);
-    mTextEdit.requestFocus();
-    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-    imm.showSoftInput(mTextEdit, 0);
-  }
-
-  public void hideTextInput()
-  {
-    runOnUiThread(new Runnable() { @Override public void run() { _hideTextInput(); } });
-  }
-
-  private void _hideTextInput()
-  {
-    ///Log.v("Tangram", "_hideTextInput");
-    mTextEdit.setLayoutParams(new RelativeLayout.LayoutParams(0, 0));
-    InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-    imm.hideSoftInputFromWindow(mTextEdit.getWindowToken(), 0);
-  }
-
-  public void setImeText(String text, int selStart, int selEnd)
-  {
-    runOnUiThread(new Runnable() { @Override public void run() {
-      if(mTextEdit.setImeText(text, selStart, selEnd)) {
-        ///Log.v("Tangram", "restartInput");
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        imm.restartInput(mTextEdit);  // need to clear composing state of keyboard, etc.
-      }
-    } });
-  }
-
   public void notifyStatusBarBG(boolean isLight)
   {
     runOnUiThread(new Runnable() { @Override public void run() {
@@ -862,188 +790,5 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
       if(((flags & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0) != isLight)
         window.getDecorView().setSystemUiVisibility(flags ^ View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
     } });
-  }
-
-  @Override
-  public boolean onKeyDown(int keyCode, KeyEvent event)
-  {
-    if(keyCode == KeyEvent.KEYCODE_BACK) {
-      MapsLib.keyEvent(keyCode, 1);
-      return true;  // swallow key
-    }
-    return super.onKeyDown(keyCode, event);
-  }
-
-  public void sendToBack()
-  {
-    runOnUiThread(new Runnable() { @Override public void run() { moveTaskToBack(true); } });
-  }
-}
-
-// Some keyboards (e.g. SwiftKey) edit entire string via InputConnection, while others (e.g. Samsung) only edit
-//  composing text via InputConnection and send key events to edit already commited text, so easiest to just
-//  use Android EditText to handle everything (old MapsInputConnection removed 12 May 2024)
-// refs:
-// - https://github.com/sillsdev/chromium-crosswalk/blob/master/content/public/android/java/src/org/chromium/content/browser/input/AdapterInputConnection.java
-// - https://android.googlesource.com/platform/frameworks/base.git/+/refs/heads/main/core/java/com/android/internal/inputmethod/EditableInputConnection.java
-// - https://github.com/gioui/gio/blob/main/app/GioView.java
-class MapsInputConnection extends BaseInputConnection
-{
-  DummyEdit mEditView;
-
-  public MapsInputConnection(DummyEdit targetView, boolean fullEditor) {
-    super(targetView, fullEditor);
-    mEditView = targetView;
-    ///Log.v("Tangram", "MapsInputConnection ctor " + toString());
-  }
-
-  @Override
-  public void closeConnection() {
-    ///Log.v("Tangram", "closeConnection " + toString());
-    super.closeConnection();
-  }
-
-  @Override
-  public Editable getEditable() {
-    return mEditView.getEditable();
-  }
-
-  // this must be implemented for SwiftKey keyboard to show suggestions
-  @Override
-  public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
-    Editable editable = getEditable();
-    ExtractedText et = new ExtractedText();
-    et.text = editable.toString();
-    et.partialEndOffset = editable.length();
-    et.selectionStart = Selection.getSelectionStart(editable);
-    et.selectionEnd = Selection.getSelectionEnd(editable);
-    et.flags = ExtractedText.FLAG_SINGLE_LINE;  //mSingleLine ? ExtractedText.FLAG_SINGLE_LINE : 0;
-    return et;
-  }
-
-  @Override
-  public boolean performEditorAction(int actionCode) {
-    mEditView.onEditorAction(actionCode);
-    return true;
-  }
-
-  // override these 4 methods to call updateText() if not using EditText
-  //public boolean commitText(CharSequence text, int newCursorPosition) {
-  //public boolean setComposingText(CharSequence text, int newCursorPosition) {
-  //public boolean setSelection(int start, int end) {
-
-  // deleteSurroundingText() ignores composing text ... can't figure out why this isn't a problem for EditText
-  @Override
-  public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-    finishComposingText();
-    return super.deleteSurroundingText(beforeLength, afterLength);
-  }
-}
-
-class ProxyEdit extends EditText
-{
-  public boolean enableUpdate = true;
-
-  public ProxyEdit(Context context) {
-    super(context);
-  }
-
-  @Override
-  public void onEditorAction(int actionCode) {
-    //super.onEditorAction(actionCode);
-    //Log.v("Tangram", "onEditorAction: " + actionCode);
-    if(actionCode == EditorInfo.IME_ACTION_DONE) {
-      MapsLib.keyEvent(KeyEvent.KEYCODE_ENTER, 1);
-      MapsLib.keyEvent(KeyEvent.KEYCODE_ENTER, -1);
-    }
-  }
-
-  @Override
-  protected void onSelectionChanged(int selStart, int selEnd) {
-    super.onSelectionChanged(selStart, selEnd);
-    updateText();
-  }
-
-  @Override
-  protected void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
-    super.onTextChanged(text, start, lengthBefore, lengthAfter);
-    updateText();
-  }
-
-  protected boolean updateText() {
-    final Editable content = getEditableText();
-    if (!enableUpdate || content == null) { return false; }
-    ///Log.v("Tangram", "updateText (Java -> C++): " + content.toString() + "; sel: " + Selection.getSelectionStart(content) + ", " + Selection.getSelectionEnd(content));
-    MapsLib.imeTextUpdate(content.toString(),
-        Selection.getSelectionStart(content), Selection.getSelectionEnd(content));
-    return true;
-  }
-}
-
-
-class DummyEdit extends View //implements View.OnFocusChangeListener  //, View.OnKeyListener
-{
-  MapsInputConnection inputConn;
-  ProxyEdit mEditText;
-
-  public DummyEdit(Context context)
-  {
-    super(context);
-    setFocusableInTouchMode(true);
-    setFocusable(true);
-    mEditText = new ProxyEdit(context);
-  }
-
-  public Editable getEditable() { return mEditText.getEditableText(); }
-
-  public boolean setImeText(String text, int selStart, int selEnd) {
-    ///Log.v("Tangram", "setImeText (C++ -> Java): " + text + " sel: " + selStart + ", " + selEnd + " was: " + mEditText.getText());
-    mEditText.enableUpdate = false;
-    try {  // prevent crash if text editing state gets messed up
-      mEditText.setText(text);
-      mEditText.setSelection(selStart, selEnd);
-    } catch(Exception e) {
-      ///Log.v("Tangram setImeText", "Error: ", e);
-    }
-    mEditText.enableUpdate = true;
-    return isFocused();
-  }
-
-  @Override
-  protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
-    ///Log.v("Tangram", "Focus change: " + (gainFocus ? "true" : "false"));
-    super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
-    if(!gainFocus)
-      MapsLib.keyEvent(-1, -1);  // keyboard hidden
-  }
-
-  @Override
-  public boolean onCheckIsTextEditor() { return true; }
-
-  @Override
-  public boolean onKeyDown(int keyCode, KeyEvent event) { return mEditText.onKeyDown(keyCode, event); }
-
-  @Override
-  public boolean onKeyUp(int keyCode, KeyEvent event) { return mEditText.onKeyUp(keyCode, event); }
-
-  //@Override
-  public void onEditorAction(int actionCode) { mEditText.onEditorAction(actionCode); }
-
-  @Override
-  public boolean onKeyPreIme(int keyCode, KeyEvent event)
-  {
-    if(event.getAction() == KeyEvent.ACTION_UP && keyCode == KeyEvent.KEYCODE_BACK) {
-      clearFocus();  //MapsLib.keyEvent(-1, -1);  // keyboard hidden
-    }
-    return super.onKeyPreIme(keyCode, event);
-  }
-
-  @Override
-  public InputConnection onCreateInputConnection(EditorInfo outAttrs)
-  {
-    inputConn = new MapsInputConnection(this, true);
-    outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;  //TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
-    outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE;
-    return inputConn;
   }
 }

@@ -1,6 +1,7 @@
-#import "GLViewController.h"
-#import "OpenGLView.h"
+// iOS specific app code (app runs on main thread, so UIKit can be used directly): location and motion sensors,
+//  document picker, Photos
 #include "iosApp.h"
+#include "ugui/platforms/iosApp.h"
 
 #import <CoreLocation/CoreLocation.h>
 #import <CoreMotion/CoreMotion.h>
@@ -127,213 +128,19 @@
 
 @end
 
-static void sendKeyEvent(int keycode, int action)
+// MapsLocationMgr is created when sensors are first enabled
+static MapsLocationMgr* mapsLocationMgr = nil;
+
+static MapsLocationMgr* getLocationMgr()
 {
-  SDL_Event event = {0};
-  event.type = action < 0 ? SDL_KEYUP : SDL_KEYDOWN;
-  event.key.state = action < 0 ? SDL_RELEASED : SDL_PRESSED;
-  event.key.repeat = 0;  //action == GLFW_REPEAT;
-  event.key.keysym.scancode = (SDL_Scancode)keycode;
-  event.key.keysym.sym = keycode;
-  event.key.windowID = 0;
-  SDL_PushEvent(&event);
+  if(!mapsLocationMgr) { mapsLocationMgr = [[MapsLocationMgr alloc] init]; }
+  return mapsLocationMgr;
 }
 
-#pragma mark "TextFieldMgr"
-@interface TextFieldMgr : NSObject<UITextFieldDelegate> {
-  @public UITextField* textField;
-}
-@end
-
-@implementation TextFieldMgr {
-  GLViewController* viewCtrl;
-  int inputBottom;
-  int keyboardHeight;
-  BOOL enableUpdate;
-}
-
-- (instancetype)initWithViewCtrl:(GLViewController*)_vc
+static UIViewController* viewController()
 {
-  self = [super init];
-  enableUpdate = YES;
-  viewCtrl = _vc;
-  textField = [[UITextField alloc] initWithFrame:CGRectZero];
-  textField.delegate = self;
-  //textField.text = @"";
-  /* set UITextInputTrait properties, mostly to defaults */
-  //textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-  //textField.autocorrectionType = UITextAutocorrectionTypeNo;
-  //textField.enablesReturnKeyAutomatically = NO;
-  //textField.keyboardAppearance = UIKeyboardAppearanceDefault;
-  //textField.keyboardType = UIKeyboardTypeDefault;
-  //textField.returnKeyType = UIReturnKeyDefault;
-  //textField.secureTextEntry = NO;
-  textField.hidden = YES;
-  //keyboardVisible = NO;
-
-  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-  [center addObserver:self selector:@selector(keyboardWillShow:) name:UIKeyboardWillShowNotification object:nil];
-  [center addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
-  [center addObserver:self selector:@selector(textFieldTextDidChange:) name:UITextFieldTextDidChangeNotification object:nil];
-  return self;
+  return (__bridge UIViewController*)iosPlatform_viewController();
 }
-
-- (void)dealloc
-{
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    [center removeObserver:self name:UIKeyboardWillShowNotification object:nil];
-    [center removeObserver:self name:UIKeyboardWillHideNotification object:nil];
-    [center removeObserver:self name:UITextFieldTextDidChangeNotification object:nil];
-}
-
-- (void)showKeyboard:(int)_inputBottom
-{
-  //NSLog(@"showKeyboard");
-  inputBottom = _inputBottom;
-  //keyboardVisible = YES;
-  if (textField.window) {
-    textField.userInteractionEnabled = YES;
-    [textField becomeFirstResponder];
-  }
-}
-
-- (void)hideKeyboard
-{
-  //NSLog(@"hideKeyboard");
-  //keyboardVisible = NO;
-  [textField resignFirstResponder];
-  textField.userInteractionEnabled = NO;
-}
-
-- (void)setImeText:(const char*)text selStart:(int)start selEnd:(int)end
-{
-  enableUpdate = NO;
-  //NSLog(@"app -> iOS RECV: '%@', %d,%d", currText, start, end);
-  textField.text = @(text);
-  // unbelievable
-  UITextPosition* pos0 = textField.beginningOfDocument;
-  UITextPosition* posStart = [textField positionFromPosition:pos0 offset:start];
-  UITextPosition* posEnd = [textField positionFromPosition:pos0 offset:end];
-  textField.selectedTextRange = [textField textRangeFromPosition:posStart toPosition:posEnd];
-  enableUpdate = YES;
-}
-
-- (void)imeTextUpdate
-{
-  if(!enableUpdate) return;
-  // unbelievable
-  UITextRange* sel = textField.selectedTextRange;
-  int start = 0, end = 0;
-  if(sel) {
-    UITextPosition* pos0 = textField.beginningOfDocument;
-    start = [textField offsetFromPosition:pos0 toPosition:sel.start];
-    end = [textField offsetFromPosition:pos0 toPosition:sel.end];
-  }
-  //NSLog(@"iOS -> app SEND: '%@', %d,%d", currText, start, end);
-  iosApp_imeTextUpdate(textField.text.UTF8String, start, end);
-}
-
-- (void)textFieldTextDidChange:(NSNotification *)notification
-{
-  [self imeTextUpdate];
-}
-
-- (void)textFieldDidChangeSelection:(UITextField *)textField0
-{
-  [self imeTextUpdate];
-}
-
-- (void)keyboardWillShow:(NSNotification *)notification
-{
-  //NSLog(@"keyboardWillShow");
-  CGRect kbrect = [[notification userInfo][UIKeyboardFrameEndUserInfoKey] CGRectValue];
-  kbrect = [viewCtrl.view convertRect:kbrect fromView:nil];
-  [self setKeyboardHeight:(int)kbrect.size.height];
-}
-
-- (void)keyboardWillHide:(NSNotification *)notification
-{
-  //NSLog(@"keyboardWillHide");
-  //if (!rotatingOrientation) { SDL_StopTextInput(); }
-  [self setKeyboardHeight:0];
-  // keyboard sometime randomly hides on resume
-  SDL_Event event = {0};
-  event.type = SVGGUI_KEYBOARD_HIDDEN;
-  SDL_PushEvent(&event);
-}
-
-- (void)updateKeyboard
-{
-  CGRect bounds = [[UIApplication sharedApplication] keyWindow].bounds;
-  int kbbottom = bounds.size.height - keyboardHeight;
-  if(keyboardHeight > 0 && inputBottom > kbbottom)
-    viewCtrl.view.frame = CGRectOffset(bounds, 0, kbbottom - inputBottom);
-  else
-    viewCtrl.view.frame = bounds;
-}
-
-- (void)setKeyboardHeight:(int)height
-{
-  //keyboardVisible = height > 0;
-  keyboardHeight = height;
-  [self updateKeyboard];
-}
-
-//- (BOOL)textField:(UITextField *)_textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
-//{
-//  return YES;
-//}
-
-- (BOOL)textFieldShouldReturn:(UITextField*)_textField
-{
-  sendKeyEvent(SDLK_RETURN, 1);
-  sendKeyEvent(SDLK_RETURN, -1);
-  //SDL_StopTextInput()
-  return YES;
-}
-
-@end
-
-#pragma mark "GLViewController"
-@interface GLViewController() {
-  @public OpenGLView* glView;
-  @public MapsLocationMgr* mapsLocationMgr;
-  @public TextFieldMgr* textFieldMgr;
-  @public BOOL statusBarBGisLight;
-}
-@end
-
-@implementation GLViewController
-
-- (instancetype)init {
-  self = [super init];
-  NSString* bundlePath = [[NSBundle mainBundle] bundlePath];
-  iosApp_startApp((__bridge void*)self, [bundlePath UTF8String]);
-  mapsLocationMgr = [[MapsLocationMgr alloc] init];
-  textFieldMgr = [[TextFieldMgr alloc] initWithViewCtrl:self];
-  [mapsLocationMgr startSensors];
-  statusBarBGisLight = YES;
-  return self;
-}
-
-- (void)loadView {
-  glView = [[OpenGLView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-  [self setView:glView];
-}
-
-- (void)setView:(UIView *)view
-{
-    [super setView:view];
-    [view addSubview:textFieldMgr->textField];
-    //if (keyboardVisible) { [self showKeyboard]; }
-}
-
-- (UIStatusBarStyle)preferredStatusBarStyle
-{
-  return statusBarBGisLight ? UIStatusBarStyleDefault : UIStatusBarStyleLightContent;  //UIStatusBarStyleDarkContent
-}
-
-@end
 
 #pragma mark "Document picker"
 // Document picker
@@ -373,98 +180,36 @@ void iosPlatform_releaseSecuredURL(const char* url)
   [nsurl stopAccessingSecurityScopedResource];
 }
 
-void iosPlatform_pickDocument(void* _vc)  //long mode)
+void iosPlatform_pickDocument()
 {
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    DocumentPicker *documentPicker = [[DocumentPicker alloc]
-                                      initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeOpen];
-    //documentPicker.docTag = mode;
-    documentPicker.delegate = documentPicker;
-    documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
-    [vc presentViewController:documentPicker animated:YES completion:nil];
-  });
+  DocumentPicker *documentPicker = [[DocumentPicker alloc]
+                                    initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeOpen];
+  documentPicker.delegate = documentPicker;
+  documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
+  [viewController() presentViewController:documentPicker animated:YES completion:nil];
 }
 
-void iosPlatform_exportDocument(void* _vc, const char* filename)
+void iosPlatform_exportDocument(const char* filename)
 {
-  GLViewController* vc = (__bridge GLViewController*)_vc;
   NSURL* url = [NSURL fileURLWithPath:@(filename)];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    DocumentPicker *documentPicker = [[DocumentPicker alloc]
-                                      initWithURL:url inMode:UIDocumentPickerModeExportToService];
-    documentPicker.delegate = documentPicker;
-    documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
-    [vc presentViewController:documentPicker animated:YES completion:nil];
-  });
+  DocumentPicker *documentPicker = [[DocumentPicker alloc]
+                                    initWithURL:url inMode:UIDocumentPickerModeExportToService];
+  documentPicker.delegate = documentPicker;
+  documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
+  [viewController() presentViewController:documentPicker animated:YES completion:nil];
 }
 
 // sensors: MapsApp::SENSOR_* flags (0 to disable)
-void iosPlatform_setSensorsEnabled(void* _vc, int sensors)
+void iosPlatform_setSensorsEnabled(int sensors)
 {
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    vc->mapsLocationMgr.baroEnabled = (sensors & 2) ? YES : NO;  // SENSOR_BARO
-    sensors ? [vc->mapsLocationMgr startSensors] : [vc->mapsLocationMgr stopSensors];
-  });
+  MapsLocationMgr* mgr = getLocationMgr();
+  mgr.baroEnabled = (sensors & 2) ? YES : NO;  // SENSOR_BARO
+  sensors ? [mgr startSensors] : [mgr stopSensors];
 }
 
-void iosPlatform_setServiceState(void* _vc, int state, float intervalSec, float minDist)
+void iosPlatform_setServiceState(int state, float intervalSec, float minDist)
 {
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [vc->mapsLocationMgr setBackgroundState:state];
-  });
-}
-
-void iosPlatform_swapBuffers(void* _vc)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  [vc->glView swapBuffers];
-}
-
-void iosPlatform_setContextCurrent(void* _vc)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  [vc->glView makeContextCurrent];
-}
-
-void iosPlatform_createSharedContext(void* _vc)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  [vc->glView createSharedContext];
-}
-
-void iosPlatform_setImeText(void*_vc, const char* text, int selStart, int selEnd)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  NSString* str = @(text);
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [vc->textFieldMgr setImeText:str.UTF8String selStart:selStart selEnd:selEnd];
-  });
-}
-
-void iosPlatform_showKeyboard(void* _vc, SDL_Rect* rect)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  int bottom = (rect->y + rect->h);  // get contentScaleFactor on main thread to avoid UIKit complaint
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [vc->textFieldMgr showKeyboard:(bottom/vc.view.contentScaleFactor)];
-  });
-}
-
-void iosPlatform_hideKeyboard(void* _vc)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  dispatch_async(dispatch_get_main_queue(), ^{ [vc->textFieldMgr hideKeyboard]; });
-}
-
-void iosPlatform_openURL(const char* url)
-{
-  NSURL* nsurl = [NSURL URLWithString:@(url)];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [UIApplication.sharedApplication openURL:nsurl options:@{} completionHandler:nil];
-  });
+  [getLocationMgr() setBackgroundState:state];
 }
 
 void iosPlatform_excludeFromBackup(const char* url)
@@ -473,49 +218,23 @@ void iosPlatform_excludeFromBackup(const char* url)
   NSString* documentsPath = [paths firstObject];
   NSString* cacheFolderPath = [documentsPath stringByAppendingPathComponent:@(url)];
   NSURL* nsurl = [NSURL fileURLWithPath:cacheFolderPath];
-  //NSURL* nsurl = [NSURL URLWithString:@(url)];
   NSError* nserror = nil;
   if(![nsurl setResourceValue:@(YES) forKey:NSURLIsExcludedFromBackupKey error:&nserror]) {
     NSLog(@"Error excluding %@ from backup: %@", nsurl, nserror);
   }
 }
 
-void iosPlatform_setStatusBarBG(void* _vc, int isLight)
-{
-  GLViewController* vc = (__bridge GLViewController*)_vc;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    vc->statusBarBGisLight = isLight;
-    [vc setNeedsStatusBarAppearanceUpdate];
-  });
-}
-
-// should be safe to access pasteboard from non-UI thread
-char* iosPlatform_getClipboardText()
-{
-  NSString* string = UIPasteboard.generalPasteboard.string;
-  if(!string) return NULL;
-  char* res = (char*)malloc(string.length+1);  // caller frees w/ SDL_free()
-  strcpy(res, string.UTF8String);
-  return res;
-}
-
-void iosPlatform_setClipboardText(const char* text)
-{
-  UIPasteboard.generalPasteboard.string = @(text);
-}
-
 // photos
 
-void iosPlatform_getPhotosPermission(void* _vc, PhotoPermissionFn callback)
+void iosPlatform_getPhotosPermission(PhotoPermissionFn callback)
 {
   if(@available(iOS 14, *)) {
     PHAuthorizationStatus status = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite];
     if(status == PHAuthorizationStatusAuthorized) { callback(2); return; }
 
-    GLViewController* vc = (__bridge GLViewController*)_vc;
     dispatch_async(dispatch_get_main_queue(), ^{
       if(status == PHAuthorizationStatusLimited) {
-        [PHPhotoLibrary.sharedPhotoLibrary presentLimitedLibraryPickerFromViewController: vc];
+        [PHPhotoLibrary.sharedPhotoLibrary presentLimitedLibraryPickerFromViewController:viewController()];
         callback(1);
       } else {
         [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelReadWrite handler:^(PHAuthorizationStatus s) {

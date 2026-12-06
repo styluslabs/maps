@@ -766,7 +766,7 @@ Button* MapsBookmarks::createPanel()
   overflowMenu->addItem("Import photos", [=](){
 #if PLATFORM_IOS
     // in limited access case, we should direct user to restart app to choose different photos
-    iosPlatform_getPhotosPermission(app->win->sdlWindow, [=](int status){
+    iosPlatform_getPhotosPermission([=](int status){
       MapsApp::runOnMainThread([=](){
         if(status == 0) { MapsApp::messageBox("Import photos",
             "Enable Photos access for Ascend in iOS settings to import geotagged photos.", {"OK"}); }

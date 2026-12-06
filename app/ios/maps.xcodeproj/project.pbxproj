@@ -16,7 +16,6 @@
 		EF89B5792DDD2AA800246E7B /* PhotosUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EF89B5782DDD2AA700246E7B /* PhotosUI.framework */; };
 		EFC895F92D2A88C600585128 /* libascend.a in Frameworks */ = {isa = PBXBuildFile; fileRef = EFC895F82D2A88C600585128 /* libascend.a */; };
 		EFE14E282C12AE5300317BC9 /* CoreLocation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EFE14E272C12AE5300317BC9 /* CoreLocation.framework */; };
-		EFE14E2A2C12AEBF00317BC9 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = EFE14E292C12AEBF00317BC9 /* main.m */; settings = {COMPILER_FLAGS = "-I."; }; };
 		EFE14E692C16226700317BC9 /* LaunchView.xib in Resources */ = {isa = PBXBuildFile; fileRef = EFE14E2F2C12B08C00317BC9 /* LaunchView.xib */; };
 		EFE14E6A2C162D2600317BC9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EFE14E2B2C12B08C00317BC9 /* Assets.xcassets */; };
 		EFE14E6C2C1630D600317BC9 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = EFE14E6B2C1630D500317BC9 /* assets */; };
@@ -40,11 +39,9 @@
 		EFC895F82D2A88C600585128 /* libascend.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libascend.a; path = ../../build/Release/libascend.a; sourceTree = "<group>"; };
 		EFE14E252C12ADF300317BC9 /* libmaps-ios.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "libmaps-ios.a"; path = "../../build/Release/libmaps-ios.a"; sourceTree = "<group>"; };
 		EFE14E272C12AE5300317BC9 /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
-		EFE14E292C12AEBF00317BC9 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = main.m; path = maps/main.m; sourceTree = "<group>"; };
 		EFE14E2B2C12B08C00317BC9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		EFE14E2D2C12B08C00317BC9 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		EFE14E2F2C12B08C00317BC9 /* LaunchView.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = LaunchView.xib; sourceTree = "<group>"; };
-		EFE14E302C12B08C00317BC9 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		EFE14E632C12D04B00317BC9 /* Ascend.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ascend.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EFE14E642C155C2100317BC9 /* libmaps-ios.o */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.objfile"; name = "libmaps-ios.o"; path = "../../build/Release/libmaps-ios.o"; sourceTree = "<group>"; };
 		EFE14E662C16197700317BC9 /* maps-ios */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.objfile"; name = "maps-ios"; path = "../../build/Release/maps-ios.app/maps-ios"; sourceTree = "<group>"; };
@@ -109,7 +106,6 @@
 				EFE14E6D2C163C3F00317BC9 /* maps */,
 				EFE14E6B2C1630D500317BC9 /* assets */,
 				EFE14E682C16208B00317BC9 /* Explore-Info.plist */,
-				EFE14E292C12AEBF00317BC9 /* main.m */,
 				EFE14E312C12B08C00317BC9 /* maps */,
 				EF5D42CE240F4B8400BA10F4 /* Frameworks */,
 				EFE14E632C12D04B00317BC9 /* Ascend.app */,
@@ -122,7 +118,6 @@
 				EFE14E2B2C12B08C00317BC9 /* Assets.xcassets */,
 				EFE14E2E2C12B08C00317BC9 /* LaunchScreen.storyboard */,
 				EFE14E2F2C12B08C00317BC9 /* LaunchView.xib */,
-				EFE14E302C12B08C00317BC9 /* main.m */,
 			);
 			path = maps;
 			sourceTree = SOURCE_ROOT;
@@ -219,7 +214,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				EFE14E2A2C12AEBF00317BC9 /* main.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

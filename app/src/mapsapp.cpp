@@ -34,8 +34,8 @@
 #include "../ios/iosApp.h"
 #elif PLATFORM_ANDROID
 #include "../android/tangram/src/main/cpp/sqlite_fdvfs.h"
-extern void android_sendToBack();  // we'll add androidApp.h if there are any more of these
-extern float android_getTopInset();
+extern float android_getTopInset();  // in androidApp.cpp
+extern std::string androidInitialQuery;
 #else
 #include "nfd.h"
 #endif
@@ -239,10 +239,10 @@ void MapsApp::runOnMainThread(std::function<void()> fn)
 {
   if(std::this_thread::get_id() == mainThreadId)
     fn();
-  else {
-    taskQueue.push_back(std::move(fn));
-    PLATFORM_WakeEventLoop();
-  }
+  // platform runs task from platformProcessEvents(), so it runs even if no frame is drawn (e.g. no surface on
+  //  Android while recording track)
+  else
+    platformRunOnAppThread(std::move(fn));
 }
 
 #define SVGGUI_UTIL_IMPLEMENTATION
@@ -251,6 +251,12 @@ void MapsApp::runOnMainThread(std::function<void()> fn)
 void MapsApp::sdlEvent(SDL_Event* event)
 {
   //LOGW("%s", sdlEventLog(event).c_str());
+  // simulate touch input w/ mouse (for testing): mouse events sent as touch events, hover events discarded
+  if(simulateTouch && (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERUP
+      || event->type == SDL_FINGERMOTION) && event->tfinger.touchId == SDL_TOUCH_MOUSEID) {
+    if(event->type == SDL_FINGERMOTION && !event->tfinger.fingerId) { return; }  // fingerId = buttons for motion
+    event->tfinger.touchId = 0;
+  }
   if(std::this_thread::get_id() == mainThreadId)
     gui->sdlEvent(event);
   else
@@ -2673,4 +2679,459 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
   }
   FrameInfo::end("UI render");
   return true;
+}
+
+// Platform layer (ugui/platforms) and appMain(); per-platform MapsApp hooks are below for Linux, in
+//  app/<platform>/ for others
+
+static PlatformWindow* platformWin = NULL;
+
+// Tangram platform requests render
+void TANGRAM_WakeEventLoop() { PLATFORM_WakeEventLoop(); }
+
+#if PLATFORM_DESKTOP
+#include <climits>  // INT_MIN
+#include "usvg/svgwriter.h"
+#include "util/yamlPath.h"
+#endif
+
+#if PLATFORM_LINUX
+#include <unistd.h>  // symlink()
+#include <malloc.h>  // malloc_trim()
+#include "linuxPlatform.h"
+#include "gl.h"  // Tangram::GL::bindFramebuffer
+#include <GL/gl.h>  // glReadPixels, etc. for screenshots
+#include <GL/glext.h>
+#include "stb_image_write.h"  // for screenshots
+
+bool MapsApp::openURL(const char* url) { return platformOpenURL(url); }
+void MapsApp::notifyStatusBarBG(bool) {}
+void MapsApp::setSensorsEnabled(int sensors) {}
+void MapsApp::setServiceState(int state, float intervalSec, float minDist) {}
+void MapsApp::updateServiceNotification(const char* text, int64_t startMs) {}
+void MapsApp::getSafeAreaInsets(float *top, float *bottom) { *top = 0; *bottom = 0; }
+void MapsApp::extractAssets(const char*) {}
+
+// spent more time trying to get xwd, maim, scrot, etc. working than it took to write this
+// save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap; used by
+//  automation) or front buffer (after swap; not supported by all drivers, e.g. black image w/ Xvfb + llvmpipe)
+static bool screenshotPng(const char* path, int x, int y, int w, int h, bool front)
+{
+  int winw = 0, winh = 0;
+  SDL_GetWindowSize(platformWin, &winw, &winh);
+  if(w <= 0 || h <= 0) { x = 0; y = 0; w = winw; h = winh; }
+  if(x < 0 || y < 0 || x + w > winw || y + h > winh) { return false; }
+  int stride = (3*w + 0x3) & ~0x3;  // initial value of GL_PACK_ALIGNMENT is 4
+  std::vector<unsigned char> pixels(stride*h);
+  GLint prevReadFB = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFB);
+  Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+  // reading front buffer gets MSAA resolve ... in general reading front buffer not guaranteed to work
+  glReadBuffer(front ? GL_FRONT : GL_BACK);
+  // GL_RGB, not GL_RGBA (alpha channel not allowed in screenshots)
+  glReadPixels(x, winh - y - h, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+  glReadBuffer(GL_BACK);
+  Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, prevReadFB);
+  stbi_flip_vertically_on_write(1);
+  bool ok = stbi_write_png(path, w, h, 3, pixels.data(), stride) != 0;
+  stbi_flip_vertically_on_write(0);
+  if(ok) { PLATFORM_LOG("Screenshot written to %s\n", path); }
+  return ok;
+}
+
+// for automation: called from MapsApp::automationPoll() before buffer swap, after frame is drawn
+bool screenshotPng(const char* path, int x, int y, int w, int h)
+{
+  return screenshotPng(path, x, y, w, h, false);
+}
+
+// test mode (w/ --automation): private folder for config, sources, cache, etc. w/ symlinks to resources, so
+//  nothing is shared w/ normal setup; temp folder (deleted on exit) unless --test-dir given
+static std::string tempTestDir;
+
+// rm -r w/o following symlinks (unlike removeDir(), which would recurse into linked resource folders)
+static bool removeTree(const std::string& path)
+{
+  struct stat st;
+  if(lstat(path.c_str(), &st) != 0) { return false; }
+  if(S_ISDIR(st.st_mode)) {
+    for(std::string child : lsDirectory(FSPath(path))) {
+      // lsDirectory() appends '/' to dirs (incl. symlinks to dirs), and lstat("link/") follows the link
+      while(!child.empty() && child.back() == '/') { child.pop_back(); }
+      removeTree(path + "/" + child);
+    }
+    return rmdir(path.c_str()) == 0;
+  }
+  return unlink(path.c_str()) == 0;
+}
+
+// hardcoding resources to symlink is obviously not ideal...
+static const char* linkedResources[] =
+    {"config.default.yaml", "mapsources.default.yaml", "plugins", "res", "scenes", "shared"};
+
+static void initBaseDir(const char* exepath, const std::string* testDir)
+{
+  MapsApp::baseDir = canonicalPath("./");
+  if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists()) {
+    if(exepath)
+      MapsApp::baseDir = canonicalPath(FSPath(exepath).parentPath());
+    if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists())
+      MapsApp::baseDir = canonicalPath(FSPath(MapsApp::baseDir, "../../assets/"));
+  }
+
+  if(testDir) {
+    std::string dir = *testDir;
+    if(dir.empty()) {
+      const char* tmp = getenv("TMPDIR");
+      std::string tmpl = std::string(tmp && tmp[0] ? tmp : "/tmp") + "/ascend-test-XXXXXX";
+      if(!mkdtemp(&tmpl[0])) { LOGE("Unable to create test folder %s", tmpl.c_str()); exit(1); }
+      dir = tempTestDir = tmpl;
+    }
+    else if(!createPath(FSPath(dir, ""))) { LOGE("Unable to create test folder %s", dir.c_str()); exit(1); }
+    FSPath base(MapsApp::baseDir), test(canonicalPath(FSPath(dir, "")));
+    for(const char* l : linkedResources) {
+      struct stat st;
+      if(lstat(test.child(l).c_str(), &st) == 0) { continue; }  // existing test folder
+      if(symlink(base.child(l).c_str(), test.child(l).c_str()) != 0) {
+        LOGE("Unable to create symlink %s", test.child(l).c_str());
+        exit(1);
+      }
+    }
+    MapsApp::baseDir = FSPath(test.path, "").path;
+    PLATFORM_LOG("Test mode: using %s\n", MapsApp::baseDir.c_str());
+    return;
+  }
+
+  // if config.yaml already exists in base dir, use that
+  if(FSPath(MapsApp::baseDir, "config.yaml").exists()) { return; }
+
+  // use $HOME/.config/ascend
+  const char* env_home = getenv("HOME");
+  if(!env_home || !env_home[0]) { return; }
+  FSPath xdgcfg(env_home, ".config/Ascend/");
+  if(!createPath(xdgcfg)) { return; }
+  if(!xdgcfg.child("config.default.yaml").exists()) {
+    FSPath base(MapsApp::baseDir);
+    for(const char* l : linkedResources) {
+      if(symlink(base.child(l).c_str(), xdgcfg.child(l).c_str()) != 0) { return; }  // abort on error
+    }
+  }
+  MapsApp::baseDir = xdgcfg.path;
+}
+
+#elif PLATFORM_WIN
+#include <glad/glad.h>
+#include <windows.h>  // wglMakeCurrent
+#include "windowsPlatform.h"
+
+static void initBaseDir(const char* exepath, const std::string* testDir)
+{
+  MapsApp::baseDir = canonicalPath("./");
+  if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists()) {
+    if(exepath)
+      MapsApp::baseDir = canonicalPath(FSPath(exepath).parentPath());
+    if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists())
+      MapsApp::baseDir = canonicalPath(FSPath(MapsApp::baseDir, "../../assets/"));
+  }
+  if(testDir) { LOGE("Test mode (--automation) not supported on Windows"); }
+}
+#elif PLATFORM_IOS
+#include "ugui/platforms/iosApp.h"
+
+namespace Tangram {
+Platform* createiOSPlatform();  // iosPlatform.h is an Objective-C header
+}
+#endif
+
+// app lifecycle events (mobile) are dispatched synchronously by platform (e.g., must stop drawing before
+//  entering background)
+static void appEventHandler(SDL_Event* event)
+{
+  if(event->type == SDL_APP_WILLENTERBACKGROUND) {
+    if(MapsApp::inst) { MapsApp::inst->onSuspend(); }
+  }
+  else if(event->type == SDL_APP_DIDENTERFOREGROUND) {
+    if(MapsApp::inst) { MapsApp::inst->onResume(); }
+  }
+  else if(event->type == SDL_APP_TERMINATING)
+    MapsApp::runApplication = false;
+#if PLATFORM_DESKTOP
+  else if(event->type == SDL_DROPFILE) {
+    if(MapsApp::inst) { MapsApp::inst->onFileDropped(std::make_unique<DesktopFile>(event->drop.file)); }
+    free(event->drop.file);
+  }
+#endif
+  else if(event->type < SDL_APP_TERMINATING || event->type > SDL_APP_DIDENTERFOREGROUND)
+    MapsApp::sdlEvent(event);
+}
+
+int appMain(int argc, char* argv[])
+{
+  WindowPos winpos = {0, 0, 0, 0, 0, -1};
+  int swapint = 0;
+#if PLATFORM_DESKTOP
+#if PLATFORM_WIN
+  winLogToConsole = attachParentConsole();  // printing to old console is slow, but Powershell is fine
+  Tangram::WindowsPlatform::logToConsole = winLogToConsole;
+#endif
+  // --automation <path> (UI automation, see automation.cpp; implies test mode) and --test-dir <dir> (folder for
+  //  test mode instead of temp folder) must be handled before config is loaded
+  std::string automationPath, testDir;
+  std::vector<const char*> args;
+  for(int argi = 1; argi < argc; ++argi) {
+    if(argi + 1 < argc && strcmp(argv[argi], "--automation") == 0) { automationPath = argv[++argi]; }
+    else if(argi + 1 < argc && strcmp(argv[argi], "--test-dir") == 0) { testDir = argv[++argi]; }
+    else { args.push_back(argv[argi]); }
+  }
+  if(!automationPath.empty() && !MapsApp::startAutomationFn) {
+    PLATFORM_LOG("UI automation not included in this build\n");
+    automationPath.clear();
+  }
+  initBaseDir(argc > 0 ? argv[0] : NULL, automationPath.empty() ? NULL : &testDir);
+  MapsApp::loadConfig("");
+
+  // command line args: --<config path> <value>, e.g. --view.zoom 12; values starting w/ [ or { are parsed as
+  //  YAML flow collections, e.g. --ui.position "[0, 0, 800, 900]"
+  for(size_t argi = 0; argi + 1 < args.size(); argi += 2) {
+    YAML::Node* node = NULL;
+    if(strncmp(args[argi], "--", 2) == 0 &&
+        (node = Tangram::YamlPath(std::string("+") + (args[argi] + 2)).get(MapsApp::config))) {
+      const char* val = args[argi+1];
+      if(val[0] == '[' || val[0] == '{') { *node = YAML::parse(val); }
+      else { *node = val; }
+    }
+    else
+      LOGE("Unknown command line argument: %s", args[argi]);
+  }
+
+  // window position: [x, y, width, height, maximized, display], x, y relative to display; display defaults to
+  //  primary (e.g. for old [x, y, width, height] setting); platform resets position if it doesn't fit display;
+  //  old Windows setting [left, top, right, bottom, maximized] (outer window rect) is ignored
+  const YAML::Node& posYaml = MapsApp::cfg()["ui"]["position"];
+  if(posYaml.size() == 4 || posYaml.size() >= 6) {
+    winpos.x = posYaml[0].as<int>(0);
+    winpos.y = posYaml[1].as<int>(0);
+    winpos.w = posYaml[2].as<int>(0);
+    winpos.h = posYaml[3].as<int>(0);
+  }
+  if(posYaml.size() >= 6) {
+    winpos.maximized = posYaml[4].as<int>(0);
+    winpos.display = posYaml[5].as<int>(-1);
+  }
+  // gl_swap_interval (for debugging): 0 to not set swap interval (driver default); default is adaptive vsync
+  //  if available
+  swapint = MapsApp::cfg()["gl_swap_interval"].as<int>(INT_MIN);
+#elif PLATFORM_IOS
+  // documents folder for config, cache, etc.; platform sets working dir to app bundle
+  MapsApp::baseDir = FSPath(getenv("HOME"), "Documents/").path;
+  MapsApp::loadConfig(FSPath(canonicalPath("./"), "assets/").c_str());
+#elif PLATFORM_ANDROID
+  // MapsApp::baseDir, config, and MapsApp::platform are set up by MapsLib.init() (androidApp.cpp), which runs
+  //  before app thread is started
+#endif
+
+  // no historical touch points, as before (not tested w/ gestures), except Windows pen history (always used)
+  int flags = PlatformConfig::USE_GL | PlatformConfig::GL_SHARED_CTX | (swapint ? PlatformConfig::GL_VSYNC : 0)
+      | (PLATFORM_WIN ? 0 : PlatformConfig::NO_TOUCH_HISTORY);
+#ifdef MAPS_TANGRAM_FBO
+  int msaa = 0;
+#else
+  int msaa = MapsApp::cfg()["tangram"]["msaa_samples"].as<int>(4);
+#endif
+  PlatformConfig platformCfg = {"Ascend Maps", "Ascend", winpos, flags, msaa, swapint == INT_MIN ? 0 : swapint};
+  platformWin = platformInit(platformCfg);
+  if(!platformWin || !(platformCfg.flags & PlatformConfig::USE_GL)) {
+    // Tangram requires OpenGL; platform falls back to SW rendering if GL setup fails
+    platformMessageBox("Error", "Unable to create OpenGL window.");
+    if(platformWin) { platformShutdown(); }
+    return -1;
+  }
+#if PLATFORM_WIN
+  // platform creates GL context, but app must load GL fns
+  if(!gladLoadGL()) {
+    platformMessageBox("Error", "Unable to load OpenGL functions.");
+    platformShutdown();
+    return -1;
+  }
+#endif
+
+  // offscreen worker for 3D terrain
+  if(platformCfg.flags & PlatformConfig::GL_SHARED_CTX) {
+    auto offscreenWorker = std::make_unique<Tangram::AsyncWorker>("Ascend offscreen GL worker");
+    offscreenWorker->enqueue([](){ platformMakeSharedGLContextCurrent(true); });
+    Tangram::ElevationManager::offscreenWorker = std::move(offscreenWorker);
+  }
+  else
+    LOGE("Unable to create shared GL context for offscreen worker");
+
+#if PLATFORM_DESKTOP
+  // file dialog setup
+  if(NFD_Init() != NFD_OKAY)
+    LOGE("NFD_Init error: %s", NFD_GetError());
+
+  // DPI: ignore physical size of screen - larger screen is typically further away
+  SDL_Rect dispBounds = {0, 0, 0, 0};
+  SDL_GetDisplayBounds(SDL_GetWindowDisplayIndex(platformWin), &dispBounds);
+  Tangram::UrlClient::Options urlOptions;
+  urlOptions.maxHttpVersion = MapsApp::cfg()["storage"]["http_version"].as<uint32_t>(urlOptions.maxHttpVersion);
+#if PLATFORM_WIN
+  float dpi = dispBounds.w > 0 ? std::max(dispBounds.w, dispBounds.h)/11.2f : 160;
+  MapsApp::platform = new Tangram::WindowsPlatform(urlOptions);
+#else
+  float dpi = dispBounds.w > 0 ? dispBounds.w/12.0f : 160;
+  MapsApp::platform = new Tangram::LinuxPlatform(urlOptions);
+#endif
+#else
+  float dpi = 0;
+  SDL_GetDisplayDPI(0, &dpi, NULL, NULL);
+#if PLATFORM_IOS
+  MapsApp::platform = Tangram::createiOSPlatform();
+#endif
+#endif
+
+  // MapsApp setup
+  MapsApp* app = new MapsApp(MapsApp::platform);
+  app->setDpi(dpi);
+  app->createGUI(platformWin);
+  platformSetEventHandler(appEventHandler);
+
+#if PLATFORM_IOS
+  // docs say ~/Library/Caches can be cleared by iOS, so tiles should not be stored there!
+  iosPlatform_excludeFromBackup("cache");
+  iosPlatform_excludeFromBackup("fts1.sqlite");
+#elif PLATFORM_DESKTOP
+
+  static bool takeScreenshot = false;
+  app->win->addHandler([&](SvgGui*, SDL_Event* event){
+    if(event->type == SDL_KEYDOWN) {
+      if(event->key.keysym.sym == SDLK_q && event->key.keysym.mod & KMOD_CTRL)
+        MapsApp::runApplication = false;
+      else if(event->key.keysym.sym == SDLK_F5) {
+#if PLATFORM_LINUX
+        if((event->key.keysym.mod & KMOD_CTRL) && (event->key.keysym.mod & KMOD_SHIFT)) {
+          malloc_trim(0);
+          PLATFORM_LOG("Ran malloc_trim(0)\n");
+        }
+        else
+#endif
+        {
+          app->mapsSources->reload();
+          app->pluginManager->reload();
+          app->loadSceneFile();  // reload scene
+        }
+      }
+      else if(event->key.keysym.sym == SDLK_PRINTSCREEN) {
+        // testing/debugging stuff
+        if((event->key.keysym.mod & KMOD_CTRL) && (event->key.keysym.mod & KMOD_SHIFT))
+          MapsApp::gui->pushUserEvent(SvgGui::KEYBOARD_HIDDEN, 0);  // can't use a menu item for this obviously
+        else if(event->key.keysym.mod & KMOD_CTRL)
+          SvgGui::debugDirty = !SvgGui::debugDirty;
+#if PLATFORM_LINUX
+        else if(event->key.keysym.mod & KMOD_SHIFT) {
+          takeScreenshot = true;  // after next frame
+          MapsApp::platform->requestRender();
+        }
+#endif
+        else
+          SvgGui::debugLayout = true;
+      }
+      else
+        return false;
+    }
+    else if(event->type == SDL_QUIT)
+      MapsApp::runApplication = false;
+    else
+      return false;
+    return true;
+  });
+
+  app->mapsOffline->resumeDownloads();
+
+  app->mapsSources->rebuildSource(app->config["sources"]["last_source"].Scalar());
+
+#if PLATFORM_LINUX
+#ifndef NDEBUG
+  app->updateLocation(Location{0, 37.777, -122.434, 0, 100, 0, NAN, 0, NAN, 0});
+  app->updateOrientation(0, M_PI/2, 0, 0);
+#endif
+  app->updateGpsStatus(10, 10);  // turn location maker blue
+#endif
+#if PLATFORM_WIN
+  // calling wglMakeCurrent() for other context on offscreen thread breaks rendering on main thread unless
+  //  we call wglMakeCurrent again at least once, even though wglGetCurrentContext() reports no change.
+  // Happens even if other context is not shared! ... looks like it could be a VMware GL issue
+  wglMakeCurrent(wglGetCurrentDC(), wglGetCurrentContext());
+#endif
+
+  if(!automationPath.empty()) { MapsApp::startAutomationFn(automationPath); }
+#endif
+
+  // main loop
+  // Windows: don't wait for events if continuous rendering is needed (e.g. animated styles)
+  while(MapsApp::runApplication && platformProcessEvents(!PLATFORM_WIN || !app->needsRender())) {
+    int fbWidth = 0, fbHeight = 0;
+    SDL_GetWindowSize(platformWin, &fbWidth, &fbHeight);
+    bool skipSwap = MapsApp::noDraw && !MapsApp::drawNextFrame;  // drawFrame() clears drawNextFrame
+    // no surface on Android while app is in background, but app keeps running (e.g. for track recording)
+    bool frameDrawn = fbWidth > 0 && fbHeight > 0 && app->drawFrame(fbWidth, fbHeight);
+    // after drawFrame() so view complete check sees new map state, and before swap so screenshot can read the
+    //  new frame from back buffer
+    if(MapsApp::automationPoll)
+      MapsApp::automationPoll(frameDrawn);
+    if(frameDrawn && !skipSwap)
+      platformPresent();
+#if PLATFORM_ANDROID
+    // app not fully initialized until after first frame
+    if(frameDrawn && !androidInitialQuery.empty()) {
+      app->mapsSearch->doSearch(androidInitialQuery);
+      androidInitialQuery.clear();
+    }
+#endif
+
+#if PLATFORM_DESKTOP
+#if PLATFORM_LINUX
+    if(takeScreenshot) {
+      screenshotPng((std::to_string(mSecSinceEpoch()/1000) + ".png").c_str(), 0, 0, 0, 0, true);
+      takeScreenshot = false;
+    }
+#endif
+    if(SvgGui::debugLayout) {
+      FileStream strm("debug_layout.svg", "wb");
+      SvgWriter::DEBUG_CSS_STYLE = true;
+      SvgWriter::save(app->win->modalOrSelf()->documentNode(), strm);
+      SvgWriter::DEBUG_CSS_STYLE = false;
+      PLATFORM_LOG("Post-layout SVG written to debug_layout.svg\n");
+      SvgGui::debugLayout = false;
+    }
+#endif
+  }
+
+#if PLATFORM_DESKTOP
+  // save window position
+  WindowPos pos = platformGetWindowPos();
+  app->config["ui"]["position"] = YAML::Array({pos.x, pos.y, pos.w, pos.h, pos.maximized, pos.display});
+#endif
+
+  app->onSuspend();
+  platformSetEventHandler(NULL);
+  delete app;
+#if PLATFORM_DESKTOP
+  NFD_Quit();
+#endif
+
+  auto offscreenWorker = std::move(Tangram::ElevationManager::offscreenWorker);
+  if(offscreenWorker) {
+    offscreenWorker->enqueue([](){
+      Tangram::ElevationManager::shutdown();
+      platformMakeSharedGLContextCurrent(false);
+    });
+    offscreenWorker->waitForCompletion();
+    offscreenWorker.reset();  // wait for thread exit
+  }
+  platformShutdown();
+
+#if PLATFORM_LINUX
+  if(!tempTestDir.empty()) { removeTree(tempTestDir); }
+#endif
+  return 0;
 }

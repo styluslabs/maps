@@ -46,7 +46,8 @@ CURL_BASE ?= ../curl
 MODULE_BASE := .
 
 MODULE_SOURCES += \
-  app/windows/winmain.cpp \
+  deps/ugui/platforms/winmain.cpp \
+  app/windows/winapp.cpp \
   tangram-es/platforms/windows/src/windowsPlatform.cpp \
   tangram-es/platforms/common/platform_gl.cpp \
   tangram-es/platforms/common/urlClient.cpp \
@@ -54,8 +55,8 @@ MODULE_SOURCES += \
   deps/nanovgXC/glad/glad.c \
   deps/nanovgXC/glad/glad_wgl.c
 
-MODULE_INC_PUBLIC = deps/nanovgXC
-MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/windows/src deps $(CURL_BASE)/include deps/nfd/src/include
+MODULE_INC_PUBLIC = deps/nanovgXC tangram-es/platforms/windows/src
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps $(CURL_BASE)/include deps/nfd/src/include
 MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
@@ -70,7 +71,8 @@ DEFS += TANGRAM_WINDOWS _USE_MATH_DEFINES UNICODE NOMINMAX FONS_WPATH
 # ensure that no paths containing spaces are included
 DEPENDBASE ?= $(subst /,[\\],$(CURDIR))
 
-# shell32 for ShellExecute; user32 for clipboard fns; libs below opengl32.lib needed only for static SDL
+# shell32 for ShellExecute; user32 for clipboard fns; imm32 for IME (ugui winmain.cpp); ole32, locationapi for
+#  Location API (winapp.cpp)
 LIBS = \
   ws2_32.lib \
   shell32.lib \
@@ -120,6 +122,7 @@ endif
 MODULE_BASE := .
 
 MODULE_SOURCES += \
+  deps/ugui/platforms/androidApp.cpp \
   app/android/app/src/main/cpp/androidApp.cpp \
   tangram-es/platforms/common/platform_gl.cpp \
   tangram-es/platforms/android/tangram/src/main/cpp/JniHelpers.cpp \
@@ -148,9 +151,8 @@ MODULE_SOURCES += \
   tangram-es/platforms/common/platform_gl.cpp \
   tangram-es/platforms/ios/framework/src/iosPlatform.mm \
   tangram-es/platforms/ios/framework/src/TGURLHandler.mm \
-  app/ios/AppDelegate.m \
-  app/ios/OpenGLView.m \
-  app/ios/GLViewController.mm \
+  deps/ugui/platforms/iosApp.mm \
+  app/ios/ioshelper.mm \
   app/ios/iosApp.cpp
 
 MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/ios/framework/src deps
@@ -161,9 +163,8 @@ include $(ADD_MODULE)
 DEFS += TANGRAM_IOS GLES_SILENCE_DEPRECATION
 
 ifneq ($(IOS),)
-# app bundle (Linux cross build; Xcode uses its own settings and generated Info.plist, and its own main.m)
-SOURCES += app/ios/maps/main.m
-$(OBJDIR)/app/ios/maps/main.$(OBJEXT): INC_PRIVATE += app/ios
+# app bundle (Linux cross build; Xcode uses its own settings and generated Info.plist); main() is in
+#  deps/ugui/platforms/iosApp.mm
 APPDIR = Ascend.app
 INFOPLIST = app/ios/Info.plist
 # version: keep in sync w/ MARKETING_VERSION in Xcode project
@@ -192,7 +193,7 @@ MODULE_SOURCES += \
   tangram-es/platforms/common/urlClient.cpp \
   tangram-es/platforms/common/linuxSystemFontHelper.cpp \
   deps/nfd/src/nfd_portal.cpp \
-  app/linux/linuxmain.cpp
+  deps/ugui/platforms/linuxmain.cpp
 
 # UI automation (`ascend --automation <path>`, see app/src/automation.cpp): dev builds only (pass AUTOMATION=0
 #  to exclude); never in release packages, and package recipe fails if executable includes it
@@ -216,7 +217,7 @@ include $(ADD_MODULE)
 PKGS = dbus-1 x11
 
 DEFS += TANGRAM_LINUX
-LIBS = -pthread -lOpenGL -lGLX -lXi -lfontconfig -lcurl -ldl
+LIBS = -pthread -lOpenGL -lGLX -lXi -lXext -lXcursor -lXrandr -lfontconfig -lcurl -ldl
 #CFLAGS = -pthread
 
 PROFILE ?= 0
