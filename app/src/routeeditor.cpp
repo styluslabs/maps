@@ -1,5 +1,6 @@
 #include "routeeditor.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "util.h"
 #include "mapwidgets.h"
 #include "plugins.h"
@@ -280,7 +281,7 @@ void RouteEditor::removeWaypoint(GpxFile* track, const std::string& uid)
   track->modified = true;
   // wayPtSerial isn't reset when last waypoint is removed: it gives uids, and undo can restore waypoints
   if(track->waypoints.empty())
-    hideDirectRoutePreview();  //app->crossHair->setRoutePreviewOrigin();
+    hideDirectRoutePreview();  //ui->crossHair->setRoutePreviewOrigin();
   if(routed)
     createRoute(track);
   if(onWaypointsChanged) onWaypointsChanged(track);
@@ -321,7 +322,7 @@ void RouteEditor::setPlaceInfoSection(GpxFile* track, const Waypoint& wpt)
   TextBox* noteText = new TextBox(loadSVGFragment(
       R"(<text class="note-text weak" box-anchor="left" margin="0 10" font-size="12"></text>)"));
   noteText->setText(wpt.desc.c_str());
-  noteText->setText(SvgPainter::breakText(static_cast<SvgText*>(noteText->node), app->getPanelWidth() - 20).c_str());
+  noteText->setText(SvgPainter::breakText(static_cast<SvgText*>(noteText->node), ui->getPanelWidth() - 20).c_str());
 
   Button* chooseListBtn = createListItem(MapsApp::uiIcon("waypoint"), track->title.c_str());
   chooseListBtn->selectFirst(".listitem-separator")->setVisible(false);
@@ -333,7 +334,7 @@ void RouteEditor::setPlaceInfoSection(GpxFile* track, const Waypoint& wpt)
 
   removeBtn->onClicked = [=](){
     removeWaypoint(track, uid);
-    app->infoContent->selectFirst(".waypt-section")->setVisible(false);
+    ui->infoContent->selectFirst(".waypt-section")->setVisible(false);
   };
 
   addNoteBtn->onClicked = [=](){
@@ -366,7 +367,7 @@ void RouteEditor::setPlaceInfoSection(GpxFile* track, const Waypoint& wpt)
 
   Widget* toolRow = createRow({chooseListBtn, removeBtn, addNoteBtn, overflowBtn});
   Widget* section = createColumn({toolRow, noteText}, "", "", "hfill");
-  Widget* container = app->infoContent->selectFirst(".waypt-section");
+  Widget* container = ui->infoContent->selectFirst(".waypt-section");
   container->addWidget(section);
   container->setVisible(true);
 }
@@ -478,10 +479,10 @@ glm::vec2 RouteEditor::dragEdgeVel(glm::vec2 p)
   float s = app->gui->paintScale;
   float margin = 40*s, maxv = 800*s;
   Rect vis = app->getMapViewport();  // excludes panel in narrow layout
-  vis.top += app->topInset*s;
-  if(!app->currLayout->node->hasClass("window-layout-narrow")) {
+  vis.top += ui->topInset*s;
+  if(!ui->currLayout->node->hasClass("window-layout-narrow")) {
     // wide layout: panel (or just main toolbar) floats over top left of map
-    Rect pb = app->currLayout->selectFirst(".panel-layout")->node->bounds()*s;
+    Rect pb = ui->currLayout->selectFirst(".panel-layout")->node->bounds()*s;
     if(p.y < pb.bottom)
       vis.left = pb.right;
   }
@@ -599,7 +600,7 @@ void RouteEditor::addWaypointItem(Waypoint& wp, const std::string& nextuid)
     //if(activeTrack == &navRoute && navRoute.routeMode != "direct") {
     //  replaceWaypt = true;
     //  insertionWpt = uid;
-    //  app->showPanel(app->mapsSearch->searchPanel, true);
+    //  ui->showPanel(app->mapsSearch->searchPanel, true);
     //}
     //else {
       auto it = activeTrack->findWaypoint(uid);
@@ -676,7 +677,7 @@ void RouteEditor::onMapChange()
     Point scrpos, scrcenter;
     app->map->lngLatToScreenPosition(mapcenter.longitude, mapcenter.latitude, &scrcenter.x, &scrcenter.y);
     app->map->lngLatToScreenPosition(mappos.longitude, mappos.latitude, &scrpos.x, &scrpos.y);
-    app->crossHair->setRoutePreviewOrigin((scrpos - scrcenter)/MapsApp::gui->paintScale);
+    ui->crossHair->setRoutePreviewOrigin((scrpos - scrcenter)/MapsApp::gui->paintScale);
     double distkm = lngLatDist(mappos, app->getMapCenter());
     double distm = 1000*distkm;
     std::string mainstr = MapsApp::distKmToStr(distkm);
@@ -774,7 +775,7 @@ void RouteEditor::setRouteMode(const std::string& mode)
   if(directRoutePreview && mode == "direct")
     onMapChange();
   else
-    hideDirectRoutePreview();  //app->crossHair->setRoutePreviewOrigin();
+    hideDirectRoutePreview();  //ui->crossHair->setRoutePreviewOrigin();
   app->drawOnMap = routeEditTb->isVisible() && mode == "draw";
   routeEditTb->node->invalidate(true);  // toolbar layout depends on mode (see adjFn)
   if(!activeTrack || activeTrack->routeMode == mode) return;
@@ -787,7 +788,7 @@ void RouteEditor::setRouteMode(const std::string& mode)
 void RouteEditor::hideDirectRoutePreview()
 {
   previewDistText->setVisible(false);
-  app->crossHair->setRoutePreviewOrigin();
+  ui->crossHair->setRoutePreviewOrigin();
 }
 
 static bool sameWaypoints(const std::vector<Waypoint>& a, const std::vector<Waypoint>& b)
@@ -863,13 +864,13 @@ void RouteEditor::toggleRouteEdit(bool show)
 {
   routeEditBtn->setChecked(show);
   routeEditTb->setVisible(show);
-  app->crossHair->setVisible(show);
+  ui->crossHair->setVisible(show);
   directRoutePreview = show;
   app->drawOnMap = show && activeTrack->routeMode == "draw";
   //setRouteMode(activeTrack->routeMode);  // update previewMarker
 }
 
-RouteEditor::RouteEditor(MapsApp* _app) : Widget(new SvgG), app(_app)
+RouteEditor::RouteEditor(MapsApp* _app) : Widget(new SvgG), app(_app), ui(_app->ui.get())
 {
   node->addClass("col-layout");
   node->setAttribute("box-anchor", "fill");
@@ -932,10 +933,10 @@ RouteEditor::RouteEditor(MapsApp* _app) : Widget(new SvgG), app(_app)
   mapCenterWayptBtn->onClicked = [=](){ addWaypoint({app->getMapCenter(), ""}); };
 
   Button* searchWayptBtn = createToolbutton(MapsApp::uiIcon("search"), "Add from search");
-  searchWayptBtn->onClicked = [=](){ stealPickResult = true; app->showPanel(app->mapsSearch->searchPanel, true); };
+  searchWayptBtn->onClicked = [=](){ stealPickResult = true; ui->showPanel(app->mapsSearch->searchPanel, true); };
 
   Button* bkmkWayptBtn = createToolbutton(MapsApp::uiIcon("pin"), "Add from bookmarks");
-  bkmkWayptBtn->onClicked = [=](){ stealPickResult = true; app->showPanel(app->mapsBookmarks->listsPanel, true); };
+  bkmkWayptBtn->onClicked = [=](){ stealPickResult = true; ui->showPanel(app->mapsBookmarks->listsPanel, true); };
 
   Button* rteEditOverflowBtn = createToolbutton(MapsApp::uiIcon("overflow"), "More options");
   Menu* rteEditOverflow = createMenu(Menu::VERT_LEFT);
@@ -1026,15 +1027,15 @@ RouteEditor::RouteEditor(MapsApp* _app) : Widget(new SvgG), app(_app)
       replaceWaypt = false;  // clear this when coming back from search, regardless of point choosen or not
       stealPickResult = false;
       directRoutePreview = routeEditTb->isVisible();
-      app->crossHair->setVisible(directRoutePreview);
+      ui->crossHair->setVisible(directRoutePreview);
       if(waypointsDirty)
         onShowTrack(activeTrack);
     }
     else if(event->type == SvgGui::INVISIBLE) {
       directRoutePreview = false;
       app->drawOnMap = false;
-      app->crossHair->setVisible(false);
-      hideDirectRoutePreview();  //app->crossHair->setRoutePreviewOrigin();
+      ui->crossHair->setVisible(false);
+      hideDirectRoutePreview();  //ui->crossHair->setRoutePreviewOrigin();
     }
     return false;
   });

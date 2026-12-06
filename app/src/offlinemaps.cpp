@@ -1,5 +1,6 @@
 #include "offlinemaps.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "mapsearch.h"
 #include "mapsources.h"
 #include "util.h"
@@ -956,13 +957,13 @@ Widget* MapsOffline::createPanel()
   };
 
   offlineContent = createColumn();
-  auto toolbar = app->createPanelHeader(MapsApp::uiIcon("offline"), "Offline Maps");
+  auto toolbar = ui->createPanelHeader(MapsApp::uiIcon("offline"), "Offline Maps");
   toolbar->addWidget(openBtn);
   toolbar->addWidget(saveBtn);
-  offlinePanel = app->createMapPanel(toolbar, offlineContent, NULL, false);
+  offlinePanel = ui->createMapPanel(toolbar, offlineContent, NULL, false);
 
   offlinePanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
-    if(event->type == MapsApp::PANEL_CLOSED) {
+    if(event->type == MapsGui::PANEL_CLOSED) {
       if(rectMarker)
         app->map->markerSetVisible(rectMarker, false);
     }
@@ -971,13 +972,13 @@ Widget* MapsOffline::createPanel()
 
   SvgText* msgnode = createTextNode(
       "Zoom and pan the map to select a region, then tap the download button above.");
-  msgnode->setText(SvgPainter::breakText(msgnode, 250).c_str());  //app->getPanelWidth() - 70
+  msgnode->setText(SvgPainter::breakText(msgnode, 250).c_str());  //ui->getPanelWidth() - 70
   msgnode->addClass("empty-list-message");
   offlineContent->addWidget(new TextBox(msgnode));
 
   Button* offlineBtn = createToolbutton(MapsApp::uiIcon("offline"), "Offline Maps");
   offlineBtn->onClicked = [this](){
-    app->showPanel(offlinePanel, true);
+    ui->showPanel(offlinePanel, true);
     populateOffline();
   };
   return offlineBtn;

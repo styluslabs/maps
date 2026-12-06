@@ -5,6 +5,7 @@
 
 #include "mapsearch.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "bookmarks.h"
 #include "plugins.h"
 #include "util.h"
@@ -486,7 +487,7 @@ void MapsSearch::doSearch(std::string query)
       }
     }
   }
-  app->showPanel(searchPanel);
+  ui->showPanel(searchPanel);
   queryText->setText(query.c_str());
   searchText(query, RETURN);
 }
@@ -514,7 +515,7 @@ void MapsSearch::searchText(std::string query, SearchPhase phase)
   else
     searchStr = query;
   //map->markerSetVisible(app->pickResultMarker, false);  -- should be handled by MapsApp::clearPickResult()
-  //app->showPanel(searchPanel);
+  //ui->showPanel(searchPanel);
   cancelBtn->setVisible(!searchStr.empty());
 
   LngLat lngLat00, lngLat11;
@@ -547,8 +548,8 @@ void MapsSearch::searchText(std::string query, SearchPhase phase)
       LngLat pos = parseLngLat(query.c_str());
       if(!std::isnan(pos.latitude) && !std::isnan(pos.longitude)) {
         // if we close search, no way to edit lat,lng from history
-        //if(app->panelHistory.size() == 1)
-        //  app->popPanel();  // just close search
+        //if(ui->panelHistory.size() == 1)
+        //  ui->popPanel();  // just close search
         app->setPickResult(pos, "", "");
         return;
       }
@@ -573,7 +574,7 @@ void MapsSearch::searchText(std::string query, SearchPhase phase)
   }
 
   app->gui->setFocused(resultsContent);
-  app->maximizePanel(false);
+  ui->maximizePanel(false);
   if(!app->searchActive) {
     //map->updateGlobals({SceneUpdate{"global.search_active", "true"}});
     map->getScene()->hideExtraLabels = map->getZoom() < app->cfg()["search"]["min_poi_zoom"].as<float>(19);
@@ -729,12 +730,12 @@ Button* MapsSearch::createPanel()
     auto campos = app->map->getCameraPosition();
     if(campos.zoom < 9) { campos.zoom = 9; app->map->setCameraPosition(campos); }  // no easing
     app->mapsSources->rebuildSource(MapsApp::cfg()["search"]["offline_source"].as<std::string>("stylus-osm"));
-    app->showPanel(app->mapsOffline->offlinePanel);
+    ui->showPanel(app->mapsOffline->offlinePanel);
     app->mapsOffline->populateOffline();
     //MapsApp::openURL(MapsApp::cfg()["search"]["download_url"].as<std::string>("").c_str());
   };
   searchHeader->addWidget(noDataMsg);
-  msgnode->setText(SvgPainter::breakText(msgnode, 250).c_str());  //app->getPanelWidth() - 70
+  msgnode->setText(SvgPainter::breakText(msgnode, 250).c_str());  //ui->getPanelWidth() - 70
   noDataMsg->setVisible(false);
 
   Button* textEditOverlay = new Button(overlayNode);
@@ -778,7 +779,7 @@ Button* MapsSearch::createPanel()
       }
     }
     else if(event->type == SvgGui::FOCUS_GAINED) {
-      app->maximizePanel(true);
+      ui->maximizePanel(true);
       retryBtn->setVisible(false);  // we could consider keeping visible
     }
     return false;
@@ -825,7 +826,7 @@ Button* MapsSearch::createPanel()
 
   // default to online search (plugin #1)
   providerIdx = std::min(int(cproviders.size())-1, app->cfg()["search"]["plugin"].as<int>(1));
-  auto searchTb = app->createPanelHeader(MapsApp::uiIcon("search"), cproviders[providerIdx].c_str());
+  auto searchTb = ui->createPanelHeader(MapsApp::uiIcon("search"), cproviders[providerIdx].c_str());
   Menu* searchPluginMenu = createMenu(Menu::VERT_LEFT, false);
   for(size_t ii = 0; ii < cproviders.size(); ++ii) {
     std::string title = cproviders[ii];
@@ -870,7 +871,7 @@ Button* MapsSearch::createPanel()
     std::string plugin = cproviders[providerIdx];
     std::string query = queryText->text();
     app->mapsBookmarks->createFromSearch(query.empty() ? plugin : plugin + ": " + query, mapResults);
-    app->showPanel(app->mapsBookmarks->listsPanel, false);
+    ui->showPanel(app->mapsBookmarks->listsPanel, false);
   });
   auto clearHistoryFn = [this](std::string res){
     if(res != "OK") { return; }
@@ -884,10 +885,10 @@ Button* MapsSearch::createPanel()
   searchTb->addWidget(overflowBtn);
 
   resultsContent = createColumn();
-  searchPanel = app->createMapPanel(searchTb, resultsContent, searchHeader);
+  searchPanel = ui->createMapPanel(searchTb, resultsContent, searchHeader);
 
   searchPanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
-    if(event->type == MapsApp::PANEL_OPENED) {
+    if(event->type == MapsGui::PANEL_OPENED) {
       bool wasenabled = queryText->isEnabled();
       onSetProvider(providerIdx);
       if(queryText->isEnabled()) {
@@ -905,13 +906,13 @@ Button* MapsSearch::createPanel()
     else if(event->type == SvgGui::VISIBLE) {
       if(searchStr.empty() && queryText->isEnabled()) { searchText("", EDITING); }  // refresh history
     }
-    else if(event->type == MapsApp::PANEL_CLOSED) {
+    else if(event->type == MapsGui::PANEL_CLOSED) {
       clearSearch();
       // clear no-query provider
       providerIdx = app->cfg()["search"]["plugin"].as<int>(0);
     }
     else if(event->type == SvgGui::INVISIBLE)
-      app->maximizePanel(false);
+      ui->maximizePanel(false);
     return false;
   });
 
@@ -944,13 +945,13 @@ Button* MapsSearch::createPanel()
     if(event->type == SvgGui::VISIBLE) {
       gui->deleteContents(searchMenu->selectFirst(".child-container"));
       // TODO: pinned searches - timestamp column = INF?
-      int uiWidth = app->getPanelWidth();
+      int uiWidth = ui->getPanelWidth();
       const char* sql = "SELECT title FROM history WHERE type = 0 ORDER BY timestamp DESC LIMIT 8;";
       app->placesDB.stmt(sql).exec([&](std::string s){
         Button* item = searchMenu->addItem(s.c_str(), MapsApp::uiIcon("clock"), [=](){
           // clear existing search
-          while(!app->panelHistory.empty()) { app->popPanel(); }
-          app->showPanel(searchPanel);
+          while(!ui->panelHistory.empty()) { ui->popPanel(); }
+          ui->showPanel(searchPanel);
           queryText->setText(s.c_str());
           searchText(s, RETURN);
         });
@@ -964,9 +965,9 @@ Button* MapsSearch::createPanel()
         const char* title = fn.title.c_str();
         searchMenu->addItem(title, MapsApp::uiIcon("search"), [=](){
           // clear existing search
-          while(!app->panelHistory.empty()) { app->popPanel(); }
+          while(!ui->panelHistory.empty()) { ui->popPanel(); }
           providerIdx = ii+1;
-          app->showPanel(searchPanel);
+          ui->showPanel(searchPanel);
         });
         if(++nplugins > 3) break;
       }
@@ -974,7 +975,7 @@ Button* MapsSearch::createPanel()
     return false;
   });
 
-  Button* searchBtn = app->createPanelButton(MapsApp::uiIcon("search"), "Search", searchPanel);
+  Button* searchBtn = ui->createPanelButton(MapsApp::uiIcon("search"), "Search", searchPanel);
   searchBtn->setMenu(searchMenu);
   return searchBtn;
 }

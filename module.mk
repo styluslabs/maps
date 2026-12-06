@@ -3,6 +3,7 @@ MODULE_BASE := .
 
 MODULE_SOURCES = \
   app/src/mapsapp.cpp      \
+  app/src/mapsgui.cpp      \
   app/src/bookmarks.cpp    \
   app/src/mapsearch.cpp    \
   app/src/mapsources.cpp   \

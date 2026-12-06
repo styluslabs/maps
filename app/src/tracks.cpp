@@ -1,5 +1,6 @@
 #include "tracks.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "util.h"
 #include "mapwidgets.h"
 #include "plugins.h"
@@ -261,7 +262,7 @@ Widget* MapsTracks::createTrackEntry(GpxFile* track)
   showBtn->setChecked(track->visible);
   container->addWidget(showBtn);
 
-  ColorPicker* colorBtn = createColorPicker(app->colorPickerMenu, parseColor(track->style, Color::BLUE));
+  ColorPicker* colorBtn = createColorPicker(ui->colorPickerMenu, parseColor(track->style, Color::BLUE));
   colorBtn->onColor = [this, track](Color color){
     std::string colorstr = colorToStr(color);
     track->style = colorstr;
@@ -306,7 +307,7 @@ Widget* MapsTracks::createTrackEntry(GpxFile* track)
       FSPath fileinfo(track->filename);
       FSPath trashinfo(MapsApp::baseDir, ".trash/" + fileinfo.fileName());
       moveFile(fileinfo, trashinfo);
-      app->addUndeleteItem(track->title, MapsApp::uiIcon("track"), [=](){
+      ui->addUndeleteItem(track->title, MapsApp::uiIcon("track"), [=](){
         GpxFile restored("", "", trashinfo.path);
         loadGPX(&restored);
         restored.filename.clear();
@@ -380,7 +381,7 @@ void MapsTracks::populateTrackList()
   SQLiteStmt(app->bkmkDB, "SELECT COUNT(1) FROM tracks WHERE archived = 1;").onerow(narchived);
   Button* item = createListItem(MapsApp::uiIcon("archive"), "Archived",
       narchived == 1 ? "1 track" : fstring("%d tracks", narchived).c_str());
-  item->onClicked = [this](){ app->showPanel(archivedPanel, true);  populateArchived(); };
+  item->onClicked = [this](){ ui->showPanel(archivedPanel, true);  populateArchived(); };
   tracksContent->addItem("-1", item);
   tracksContent->setOrder(order);
 }
@@ -476,7 +477,7 @@ void MapsTracks::populateTrack(GpxFile* track)  //TrackView_t view)
   if(wayptWidgets[0]->isVisible())
     routeEditor->populate();
 
-  app->showPanel(trackPanel, true);
+  ui->showPanel(trackPanel, true);
   static_cast<TextLabel*>(trackPanel->selectFirst(".panel-title"))->setText(track->title.c_str());
 }
 
@@ -716,7 +717,7 @@ bool MapsTracks::onPickResult()
 {
   if(!routeEditor->onPickResult())
     return false;
-  while(app->panelHistory.back() != trackPanel && app->popPanel()) {}
+  while(ui->panelHistory.back() != trackPanel && ui->popPanel()) {}
   return true;
 }
 
@@ -738,8 +739,8 @@ void MapsTracks::newRoute(std::string mode)
   routeEditor->setAutoInsert(false);
   // in some cases, we might want back btn to return to place info panel from measure/navigate; this would,
   //  not work currently if user opened place info from measure/navigate; also could make history too deep!
-  app->showPanel(tracksPanel);
-  app->panelToSkip = tracksPanel;
+  ui->showPanel(tracksPanel);
+  ui->panelToSkip = tracksPanel;
   populateTrack(&navRoute);
   routeEditor->resetHistory();  // navRoute may already have been active track
   routeEditor->toggleRouteEdit(measure);  // should we also show route edit for navigation?
@@ -837,7 +838,7 @@ void MapsTracks::loadTrackGPX(std::unique_ptr<PlatformFile> file)
       subtrack.tracks.push_back(trk);
       saveFn(std::move(subtrack));
     }
-    app->popPanel();  // show the track list
+    ui->popPanel();  // show the track list
     MapsApp::messageBox("Import GPX", fstring("Imported %d tracks", ntracks), {"OK"});
   }
   else
@@ -881,7 +882,7 @@ void MapsTracks::startRecording()
 void MapsTracks::createEditDialog()
 {
   TextEdit* editTrackTitle = createTitledTextEdit("Title");
-  ColorPicker* editTrackColor = createColorPicker(app->colorPickerMenu, Color::BLUE);
+  ColorPicker* editTrackColor = createColorPicker(ui->colorPickerMenu, Color::BLUE);
   editTrackColor->node->setAttribute("box-anchor", "bottom");
   //CheckBox* editTrackCopyCb = createCheckBox("Save as copy", false);
   //editTrackCopyCb->node->setAttribute("box-anchor", "left");
@@ -903,7 +904,7 @@ void MapsTracks::createEditDialog()
     //activeTrack->desc = splitStr<std::vector>(activeTrack->desc + " ", " ").front() + trackSummary;
     updateTrackMarker(activeTrack);  // apply (potentially) new color to markers
     tracksDirty = true;
-    Widget* titleWidget = app->panelHistory.back()->selectFirst(".panel-title");
+    Widget* titleWidget = ui->panelHistory.back()->selectFirst(".panel-title");
     if(titleWidget)
       static_cast<TextLabel*>(titleWidget)->setText(activeTrack->title.c_str());
     if(activeTrack->rowid >= 0 || activeTrack == &recordedTrack) {
@@ -1089,7 +1090,7 @@ bool MapsTracks::dragAutoPan(double dt) { return routeEditor->dragAutoPan(dt); }
 
 void MapsTracks::createTrackPanel()
 {
-  trackToolbar = app->createPanelHeader(MapsApp::uiIcon("track"), "");
+  trackToolbar = ui->createPanelHeader(MapsApp::uiIcon("track"), "");
   trackOverflow = createMenu(Menu::VERT_LEFT);
   trackContainer = createColumn({}, "", "", "fill");
 
@@ -1146,7 +1147,7 @@ void MapsTracks::createTrackPanel()
     routeEditor->editWaypoint(activeTrack, *wpt, [this](){ populateTrack(activeTrack); });
   });
 
-  trackPanel = app->createMapPanel(trackToolbar, NULL, trackContainer);
+  trackPanel = ui->createMapPanel(trackToolbar, NULL, trackContainer);
   trackPanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SvgGui::VISIBLE || event->type == SvgGui::INVISIBLE) {
       if(statsWidgets[0]->isVisible()) { for(Widget* w : statsWidgets) w->sdlEvent(gui, event); }
@@ -1157,7 +1158,7 @@ void MapsTracks::createTrackPanel()
         plotView->setEditMode(false);
       }
     }
-    else if(event->type == MapsApp::PANEL_CLOSED)
+    else if(event->type == MapsGui::PANEL_CLOSED)
       closeActiveTrack();
     return false;
   });
@@ -1232,7 +1233,7 @@ void MapsTracks::createTrackListPanel()
 {
   Button* drawTrackBtn = createToolbutton(MapsApp::uiIcon("add-track"), "Create Route");
   TextEdit* newTrackTitle = createTitledTextEdit("Title");
-  ColorPicker* newTrackColor = createColorPicker(app->colorPickerMenu, Color::BLUE);
+  ColorPicker* newTrackColor = createColorPicker(ui->colorPickerMenu, Color::BLUE);
   newTrackColor->node->setAttribute("box-anchor", "bottom");
   Widget* newTrackRow = createRow({newTrackTitle, newTrackColor});
 
@@ -1264,11 +1265,11 @@ void MapsTracks::createTrackListPanel()
   };
 
   tracksContent = new DragDropList;  //createColumn();
-  auto tracksTb = app->createPanelHeader(MapsApp::uiIcon("folder"), "Tracks");
+  auto tracksTb = ui->createPanelHeader(MapsApp::uiIcon("folder"), "Tracks");
   tracksTb->addWidget(recordTrackBtn);
   tracksTb->addWidget(drawTrackBtn);
   tracksTb->addWidget(loadTrackBtn);
-  tracksPanel = app->createMapPanel(tracksTb, NULL, tracksContent, false);
+  tracksPanel = ui->createMapPanel(tracksTb, NULL, tracksContent, false);
 
   tracksPanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SvgGui::VISIBLE) {
@@ -1279,8 +1280,8 @@ void MapsTracks::createTrackListPanel()
   });
 
   archivedContent = createColumn();
-  auto archivedHeader = app->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Tracks");
-  archivedPanel = app->createMapPanel(archivedHeader, archivedContent, NULL, false);
+  auto archivedHeader = ui->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Tracks");
+  archivedPanel = ui->createMapPanel(archivedHeader, archivedContent, NULL, false);
 }
 
 Button* MapsTracks::createPanel()
@@ -1317,7 +1318,7 @@ Button* MapsTracks::createPanel()
   Menu* tracksMenu = createMenu(Menu::VERT);
   tracksMenu->addHandler([=](SvgGui* gui, SDL_Event* event){
     if(event->type == SvgGui::VISIBLE) {
-      int uiWidth = app->getPanelWidth();
+      int uiWidth = ui->getPanelWidth();
       gui->deleteContents(tracksMenu->selectFirst(".child-container"));
       if(recordTrack) {
         Button* item = createCheckBoxMenuItem("Current track");
@@ -1343,7 +1344,7 @@ Button* MapsTracks::createPanel()
     return false;
   });
 
-  tracksBtn = app->createPanelButton(MapsApp::uiIcon("track"), "Tracks", tracksPanel);
+  tracksBtn = ui->createPanelButton(MapsApp::uiIcon("track"), "Tracks", tracksPanel);
   tracksBtn->setMenu(tracksMenu);
 
   if(const auto& rectrack = app->cfg()["tracks"]["recording"]) {

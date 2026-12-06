@@ -1,5 +1,6 @@
 #include "plugins.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "mapsearch.h"
 #include "mapsources.h"
 #include "bookmarks.h"
@@ -355,7 +356,7 @@ static int addPlaceInfo(duk_context* ctx)
   const char* icon = duk_require_string(ctx, 0);
   const char* title = duk_require_string(ctx, 1);
   const char* value = duk_require_string(ctx, 2);
-  MapsApp::inst->addPlaceInfo(icon, title, value);
+  MapsApp::inst->ui->addPlaceInfo(icon, title, value);
   return 0;
 }
 
@@ -469,7 +470,7 @@ static int notifyError(duk_context* ctx)
   if(type == "search")
     MapsApp::inst->mapsSearch->searchPluginError(msg);
   else if(type == "place")
-    MapsApp::inst->placeInfoPluginError(msg);
+    MapsApp::inst->ui->placeInfoPluginError(msg);
   else if(type == "route")
     MapsApp::inst->mapsTracks->routePluginError(msg);
   return 0;
@@ -694,18 +695,18 @@ Button* PluginManager::createPanel()
 
   runBtn->onClicked = [=](){
     resultText->setText( evalJS(jsEdit->text().c_str()).c_str() );
-    resultText->setText( SvgPainter::breakText(resultTextNode, app->getPanelWidth() - 20).c_str() );
+    resultText->setText( SvgPainter::breakText(resultTextNode, ui->getPanelWidth() - 20).c_str() );
   };
 
   Widget* pluginContent = createColumn({jsEdit, runBtn, resultText, creditsHRule, creditsText}, "", "", "fill");
 
   Button* refreshBtn = createToolbutton(MapsApp::uiIcon("refresh"), "Reload plugins");
   refreshBtn->onClicked = [=](){ reload(); };
-  auto toolbar = app->createPanelHeader(MapsApp::uiIcon("textbox"), "Plugins");
+  auto toolbar = ui->createPanelHeader(MapsApp::uiIcon("textbox"), "Plugins");
   toolbar->addWidget(createStretch());
   toolbar->addWidget(refreshBtn);
-  Widget* pluginPanel = app->createMapPanel(toolbar, pluginContent, NULL, false);
+  Widget* pluginPanel = ui->createMapPanel(toolbar, pluginContent, NULL, false);
 
-  Button* pluginBtn = app->createPanelButton(MapsApp::uiIcon("textbox"), "Plugin console", pluginPanel, true);
+  Button* pluginBtn = ui->createPanelButton(MapsApp::uiIcon("textbox"), "Plugin console", pluginPanel, true);
   return pluginBtn;
 }

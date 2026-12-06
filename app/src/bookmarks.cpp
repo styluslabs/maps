@@ -1,5 +1,6 @@
 #include "bookmarks.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "util.h"
 #include "util/yamlPath.h"
 #include "exif.h"
@@ -85,7 +86,7 @@ void MapsBookmarks::chooseBookmarkList(std::function<void(int, std::string)> cal
   content->node->setAttribute("box-anchor", "hfill");  // vertical scrolling only
 
   TextEdit* newListTitle = createTitledTextEdit("Title");
-  ColorPicker* newListColor = createColorPicker(app->colorPickerMenu, nextListColor());
+  ColorPicker* newListColor = createColorPicker(ui->colorPickerMenu, nextListColor());
   Widget* newListRow = createRow();
   newListRow->addWidget(newListTitle);
   newListRow->addWidget(newListColor);
@@ -181,7 +182,7 @@ void MapsBookmarks::populateLists(bool archived)
       }
     };
 
-    ColorPicker* colorBtn = createColorPicker(app->colorPickerMenu, parseColor(color.c_str(), Color::CYAN));
+    ColorPicker* colorBtn = createColorPicker(ui->colorPickerMenu, parseColor(color.c_str(), Color::CYAN));
     container->addWidget(colorBtn);
     colorBtn->onColor = [=](Color newcolor){
       std::string colorstr = colorToStr(newcolor);
@@ -226,7 +227,7 @@ void MapsBookmarks::populateLists(bool archived)
     SQLiteStmt(app->bkmkDB, "SELECT COUNT(1) FROM lists WHERE archived = 1;").onerow(narchived);
     Button* item = createListItem(MapsApp::uiIcon("archive"), "Archived",
         narchived == 1 ? "1 list" : fstring("%d lists", narchived).c_str());  //new Button(bkmkListProto->clone());
-    item->onClicked = [this](){ app->showPanel(archivedPanel, true); populateLists(true); };
+    item->onClicked = [this](){ ui->showPanel(archivedPanel, true); populateLists(true); };
 
     listsContent->addItem("archived", item);  //content->addWidget(item);
     listsContent->setOrder(order);
@@ -260,7 +261,7 @@ void MapsBookmarks::deleteList(int rowid, const std::string& title, bool clearOn
 {
   FSPath trashinfo(MapsApp::baseDir, ".trash/" + std::to_string(mSecSinceEpoch()) + ".gpx");
   exportGpx(trashinfo.c_str(), rowid);
-  app->addUndeleteItem(title, MapsApp::uiIcon("folder"), [=](){ importGpx(trashinfo.c_str()); });
+  ui->addUndeleteItem(title, MapsApp::uiIcon("folder"), [=](){ importGpx(trashinfo.c_str()); });
 
   SQLiteStmt(app->bkmkDB, "DELETE FROM bookmarks WHERE list_id = ?;").bind(rowid).exec();
   auto it1 = bkmkMarkers.find(rowid);
@@ -297,7 +298,7 @@ void MapsBookmarks::populateBkmks(int list_id, bool createUI)
 
   if(createUI) {
     bkmkPanelDirty = false;
-    app->showPanel(bkmkPanel, true);
+    ui->showPanel(bkmkPanel, true);
     app->gui->deleteContents(bkmkContent, ".listitem");
     static_cast<TextLabel*>(bkmkPanel->selectFirst(".panel-title"))->setText(listname.c_str());
     if(activeListId < 0)
@@ -418,7 +419,7 @@ void MapsBookmarks::setPlaceInfoSection(const std::string& osm_id, LngLat pos)
           content->addWidget(getPlaceInfoSubSection(rowid, listid, namestr, notestr));
     });
   }
-  Widget* container = app->infoContent->selectFirst(".bkmk-section");
+  Widget* container = ui->infoContent->selectFirst(".bkmk-section");
   container->addWidget(content);  // add even if empty since bkmk-content used for new bookmarks
   if(!content->isEmpty())
     container->setVisible(true);
@@ -459,7 +460,7 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
   TextBox* noteText = new TextBox(loadSVGFragment(
       R"(<text class="note-text weak" box-anchor="left" margin="0 10" font-size="12"></text>)"));
   noteText->setText(notestr.c_str());
-  noteText->setText(SvgPainter::breakText(static_cast<SvgText*>(noteText->node), app->getPanelWidth() - 20).c_str());
+  noteText->setText(SvgPainter::breakText(static_cast<SvgText*>(noteText->node), ui->getPanelWidth() - 20).c_str());
 
   if(timestamp > INT_MAX) { timestamp -= INT_MAX; }
   std::string desc = ftimestr("%F %H:%M", timestamp*1000);
@@ -473,7 +474,7 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
     deleteBookmark(listid, rowid);
     bkmkPanelDirty = true;
     listsDirty = archiveDirty = true;  // list is dirty too since it shows number of bookmarks
-    Widget* container = app->infoContent->selectFirst(".bkmk-section");
+    Widget* container = ui->infoContent->selectFirst(".bkmk-section");
     app->gui->deleteWidget(section);  // deletes this fn (removeBtn is in section), so no captures used after this
     if(container->selectFirst(".bkmk-content")->isEmpty())
       container->setVisible(false);
@@ -518,8 +519,8 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
   // long press to open list from a member
   chooseListBtn->addHandler([=](SvgGui* gui, SDL_Event* event){
     if(isLongPressOrRightClick(event)) {
-      app->showPanel(listsPanel);
-      //app->panelToSkip = listsPanel;  -- don't skip so user can more easily toggle list visibility
+      ui->showPanel(listsPanel);
+      //ui->panelToSkip = listsPanel;  -- don't skip so user can more easily toggle list visibility
       populateBkmks(listid, true);
       return true;
     }
@@ -544,9 +545,9 @@ void MapsBookmarks::addPlaceActions(Toolbar* tb)
     else if(namestr.empty())  namestr = lngLatToStr(app->pickResultCoord);
     int rowid = addBookmark(list_id, app->pickResultOsmId, namestr, app->pickResultProps, "", app->pickResultCoord);
     Widget* section = getPlaceInfoSubSection(rowid, list_id, namestr, "");
-    Widget* bkmks = app->infoContent->selectFirst(".bkmk-content");
+    Widget* bkmks = ui->infoContent->selectFirst(".bkmk-content");
     bkmks->addWidget(section);
-    app->infoContent->selectFirst(".bkmk-section")->setVisible(true);
+    ui->infoContent->selectFirst(".bkmk-section")->setVisible(true);
   };
 
   createBkmkBtn->onClicked = [=](){ chooseBookmarkList(createBkmkFn); };
@@ -735,7 +736,7 @@ Button* MapsBookmarks::createPanel()
   Button* newListBtn = createToolbutton(MapsApp::uiIcon("add-folder"), "Create List");
   newListBtn->onClicked = [=](){
     TextEdit* newListTitle = createTitledTextEdit("Title");
-    ColorPicker* newListColor = createColorPicker(app->colorPickerMenu, nextListColor());
+    ColorPicker* newListColor = createColorPicker(ui->colorPickerMenu, nextListColor());
     Widget* newListRow = createRow();
     newListRow->addWidget(newListTitle);
     newListRow->addWidget(newListColor);
@@ -752,7 +753,7 @@ Button* MapsBookmarks::createPanel()
   };
 
   listsContent = new DragDropList;
-  auto listHeader = app->createPanelHeader(MapsApp::uiIcon("pin"), "Saved Places");  //"Bookmark Lists");
+  auto listHeader = ui->createPanelHeader(MapsApp::uiIcon("pin"), "Saved Places");  //"Bookmark Lists");
   listHeader->addWidget(newListBtn);
 
   Button* overflowBtn = createToolbutton(MapsApp::uiIcon("overflow"), "More");
@@ -786,11 +787,11 @@ Button* MapsBookmarks::createPanel()
   });
   listHeader->addWidget(overflowBtn);
 
-  listsPanel = app->createMapPanel(listHeader, NULL, listsContent, false);
+  listsPanel = ui->createMapPanel(listHeader, NULL, listsContent, false);
 
   archivedContent = createColumn();
-  auto archivedHeader = app->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Places");
-  archivedPanel = app->createMapPanel(archivedHeader, archivedContent, NULL, false);
+  auto archivedHeader = ui->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Places");
+  archivedPanel = ui->createMapPanel(archivedHeader, archivedContent, NULL, false);
 
   listsPanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SvgGui::VISIBLE) {
@@ -810,7 +811,7 @@ Button* MapsBookmarks::createPanel()
 
   // Bookmarks panel
   bkmkContent = createColumn();
-  auto toolbar = app->createPanelHeader(MapsApp::uiIcon("folder"), "");
+  auto toolbar = ui->createPanelHeader(MapsApp::uiIcon("folder"), "");
   static const char* bkmkSortKeys[] = {"name", "date", "dist"};
   std::string initSort = app->config["bookmarks"]["sort"].as<std::string>("date");
   size_t initSortIdx = 0;
@@ -839,7 +840,7 @@ Button* MapsBookmarks::createPanel()
   listOverflowBtn->setMenu(listOverflowMenu);
   listOverflowMenu->addItem("Edit", [=](){
     TextEdit* listTitle = createTitledTextEdit("Title", activeListTitle.c_str());
-    ColorPicker* listColor = createColorPicker(app->colorPickerMenu, parseColor(activeListColor, Color::CYAN));
+    ColorPicker* listColor = createColorPicker(ui->colorPickerMenu, parseColor(activeListColor, Color::CYAN));
     Widget* editListRow = createRow();
     editListRow->addWidget(listTitle);
     editListRow->addWidget(listColor);
@@ -853,7 +854,7 @@ Button* MapsBookmarks::createPanel()
       // if bookmark list opened from place info, need to update list title there
       int listid = activeListId;
       if(!std::isnan(app->pickResultCoord.latitude)) {
-        app->popPanel();
+        ui->popPanel();
         app->setPickResult(app->pickResultCoord, app->pickResultName, app->pickResultProps);
       }
       // update title and rebuild markers if color changed
@@ -878,7 +879,7 @@ Button* MapsBookmarks::createPanel()
   toolbar->addWidget(sortBtn);
   toolbar->addWidget(mapAreaBkmksBtn);
   toolbar->addWidget(listOverflowBtn);
-  bkmkPanel = app->createMapPanel(toolbar, bkmkContent);
+  bkmkPanel = ui->createMapPanel(toolbar, bkmkContent);
 
   // depending on how minimize behavior is implemented, we may need something like this:
   //class MapPanel : public Widget { std::function<void()> onRestore; std::function<void()> onClose; };
@@ -887,7 +888,7 @@ Button* MapsBookmarks::createPanel()
       if(bkmkPanelDirty)
         populateBkmks(activeListId, true);
     }
-    else if(event->type == MapsApp::PANEL_CLOSED) {
+    else if(event->type == MapsGui::PANEL_CLOSED) {
       restoreBookmarks();
       activeListId = -1;
       //return true;
@@ -919,7 +920,7 @@ Button* MapsBookmarks::createPanel()
         itemProto.reset(loadSVGFragment(itemProtoSVG));
 
       gui->deleteContents(bkmkMenu->selectFirst(".child-container"));
-      int uiWidth = app->getPanelWidth();
+      int uiWidth = ui->getPanelWidth();
       const char* query = "SELECT b.title, lists.title, b.props, b.lng, b.lat FROM bookmarks AS b JOIN lists ON "
           "lists.id = b.list_id WHERE lists.archived = 0 AND b.title <> '' ORDER BY timestamp DESC LIMIT 10;";
       SQLiteStmt(app->bkmkDB, query).exec([&](std::string name, std::string listname, std::string props, double lng, double lat){
@@ -935,7 +936,7 @@ Button* MapsBookmarks::createPanel()
     return false;
   });
 
-  Button* bkmkBtn = app->createPanelButton(MapsApp::uiIcon("pin"), "Places", listsPanel);
+  Button* bkmkBtn = ui->createPanelButton(MapsApp::uiIcon("pin"), "Places", listsPanel);
   bkmkBtn->setMenu(bkmkMenu);
   return bkmkBtn;
 }

@@ -22,6 +22,7 @@ using Tangram::TileSource;
 using Tangram::ClientDataSource;
 
 class MapsApp;
+class MapsGui;
 
 // GUI classes
 class Widget;
@@ -62,8 +63,9 @@ struct Location
 class MapsComponent
 {
 public:
-  MapsComponent(MapsApp* _app) : app(_app) {}
+  MapsComponent(MapsApp* _app);  // MapsApp::ui must exist
   MapsApp* app;
+  MapsGui* ui;
 
   //void onMapChange() {}  -- no point unless this is a virtual fn
 };

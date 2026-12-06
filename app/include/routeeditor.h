@@ -6,6 +6,7 @@
 #include "util/glm.h"
 
 class MapsApp;
+class MapsGui;
 
 // waypoints tab of track panel: waypoint list, route edit toolbar, routing, dragging waypoints on map, and
 //  undo/redo of waypoint edits
@@ -69,6 +70,7 @@ private:
   glm::vec2 dragEdgeVel(glm::vec2 p);
 
   MapsApp* app;
+  MapsGui* ui;
   GpxFile* activeTrack = NULL;
 
   DragDropList* wayptContent = NULL;

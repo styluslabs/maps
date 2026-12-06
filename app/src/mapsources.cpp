@@ -1,5 +1,6 @@
 #include "mapsources.h"
 #include "mapsapp.h"
+#include "mapsgui.h"
 #include "util.h"
 #include "scene/scene.h"
 #include "style/style.h"  // for making uniforms avail as GUI variables
@@ -484,7 +485,7 @@ void MapsSources::populateSources()
       sourcesContent->addItem(key, item);  //addWidget(item);
   }
   Button* item = createListItem(MapsApp::uiIcon("archive"), "Archived Sources");
-  item->onClicked = [this](){ app->showPanel(archivedPanel, true); if(sourcesDirty) populateSources(); };
+  item->onClicked = [this](){ ui->showPanel(archivedPanel, true); if(sourcesDirty) populateSources(); };
   sourcesContent->addItem("archived", item);
   sourcesContent->setOrder(order);
 
@@ -520,11 +521,11 @@ void MapsSources::onMapEvent(MapEvent_t event)
     app->notifyStatusBarBG(!app->sceneConfig()["application"]["dark_base_map"].as<bool>(false));
     // load legend widgets
     app->gui->deleteContents(legendMenu->selectFirst(".child-container"));
-    app->gui->deleteContents(app->legendContainer);
+    app->gui->deleteContents(ui->legendContainer);
     const YAML::Node& legends = app->sceneConfig()["application"]["legend"];
     for(const auto& legend : legends.pairs()) {
       Widget* widget = new Widget(loadSVGFragment(legend.second["svg"].Scalar().c_str()));
-      app->legendContainer->addWidget(widget);
+      ui->legendContainer->addWidget(widget);
       widget->setMargins(10, 0, 10, 0);
       widget->setVisible(false);
 
@@ -535,7 +536,7 @@ void MapsSources::onMapEvent(MapEvent_t event)
       };
       legendMenu->addItem(menuitem);
     }
-    legendBtn->setVisible(app->legendContainer->containerNode()->firstChild() != NULL);
+    legendBtn->setVisible(ui->legendContainer->containerNode()->firstChild() != NULL);
   }
 }
 
@@ -683,7 +684,7 @@ void MapsSources::populateSceneVars()
       }
       else if(valtype == "color") {
         auto c = Tangram::YamlUtil::getColorAsVec4(value);
-        ColorPicker* cp = createColorPicker(app->colorPickerMenu, Color::fromFloat(c.x, c.y, c.z, c.w));
+        ColorPicker* cp = createColorPicker(ui->colorPickerMenu, Color::fromFloat(c.x, c.y, c.z, c.w));
         cp->onColor = [=](Color newcolor){
           updateSceneVar("global." + name, YAML::Node(colorToStr(newcolor)), onchange, reload);
         };
@@ -732,12 +733,12 @@ void MapsSources::populateSceneVars()
   creditsText->setText(credits.c_str());
   if(!credits.empty())
     creditsText->setText(SvgPainter::breakText(
-        static_cast<SvgText*>(creditsText->node), app->getPanelWidth() - 30).c_str());
+        static_cast<SvgText*>(creditsText->node), ui->getPanelWidth() - 30).c_str());
 }
 
 void MapsSources::populateSourceEdit(std::string key)
 {
-  app->showPanel(sourceEditPanel, true);
+  ui->showPanel(sourceEditPanel, true);
   app->gui->deleteContents(layersContent);
   if(currSource != key)
     rebuildSource(key);
@@ -941,8 +942,8 @@ Button* MapsSources::createPanel()
   };
 
   archivedContent = createColumn();
-  auto archivedHeader = app->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Sources");
-  archivedPanel = app->createMapPanel(archivedHeader, archivedContent, NULL, false);
+  auto archivedHeader = ui->createPanelHeader(MapsApp::uiIcon("archive"), "Archived Sources");
+  archivedPanel = ui->createMapPanel(archivedHeader, archivedContent, NULL, false);
 
   sourcesContent = new DragDropList;
 
@@ -991,13 +992,13 @@ Button* MapsSources::createPanel()
         {"OK", "Cancel"}, clearAllCachesFn);
   });
 
-  auto sourcesHeader = app->createPanelHeader(MapsApp::uiIcon("layers"), "Map Source");
+  auto sourcesHeader = ui->createPanelHeader(MapsApp::uiIcon("layers"), "Map Source");
   sourcesHeader->addWidget(editBtn);
   sourcesHeader->addWidget(createBtn);
   sourcesHeader->addWidget(legendBtn);
   sourcesHeader->addWidget(offlineBtn);
   sourcesHeader->addWidget(overflowBtn);
-  sourcesPanel = app->createMapPanel(sourcesHeader, NULL, sourcesContent, false);
+  sourcesPanel = ui->createMapPanel(sourcesHeader, NULL, sourcesContent, false);
 
   sourcesPanel->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SvgGui::VISIBLE) {
@@ -1040,8 +1041,8 @@ Button* MapsSources::createPanel()
   Widget* srcEditContent = createColumn(
       {sourceTb, urlEdit, createHRule(2, "8 6 0 6"), varsContent, varsSeparator, layersContent, creditsText});
 
-  auto editHeader = app->createPanelHeader(MapsApp::uiIcon("edit"), "Edit Source");
-  sourceEditPanel = app->createMapPanel(editHeader, srcEditContent);  //, sourceTb);
+  auto editHeader = ui->createPanelHeader(MapsApp::uiIcon("edit"), "Edit Source");
+  sourceEditPanel = ui->createMapPanel(editHeader, srcEditContent);  //, sourceTb);
 
   // main toolbar button
   Menu* sourcesMenu = createMenu(Menu::VERT);
@@ -1049,7 +1050,7 @@ Button* MapsSources::createPanel()
   sourcesMenu->addHandler([this, sourcesMenu](SvgGui* gui, SDL_Event* event){
     if(event->type == SvgGui::VISIBLE) {
       gui->deleteContents(sourcesMenu->selectFirst(".child-container"));
-      int uiWidth = app->getPanelWidth();
+      int uiWidth = ui->getPanelWidth();
       if(sourcesDirty) populateSources();
       int ii = 0;
       auto sources = sourcesContent->getOrder();
@@ -1061,13 +1062,13 @@ Button* MapsSources::createPanel()
             populateSourceEdit(key);
           else if(key == currSource) {
             if(!sourcesPanel->isVisible())
-              app->showPanel(sourceEditPanel);  // clear history
+              ui->showPanel(sourceEditPanel);  // clear history
             populateSourceEdit(key);
           }
           else {
             // handle minimized source edit panel
-            if(!app->panelHistory.empty() && app->panelHistory.back() == sourceEditPanel) {
-              while(!app->panelHistory.empty()) app->popPanel();
+            if(!ui->panelHistory.empty() && ui->panelHistory.back() == sourceEditPanel) {
+              while(!ui->panelHistory.empty()) ui->popPanel();
             }
             rebuildSource(key);
           }
@@ -1082,7 +1083,7 @@ Button* MapsSources::createPanel()
     return false;
   });
 
-  Button* sourcesBtn = app->createPanelButton(MapsApp::uiIcon("layers"), "Sources", sourcesPanel);
+  Button* sourcesBtn = ui->createPanelButton(MapsApp::uiIcon("layers"), "Sources", sourcesPanel);
   sourcesBtn->setMenu(sourcesMenu);
   return sourcesBtn;
 }

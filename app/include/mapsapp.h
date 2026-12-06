@@ -12,6 +12,7 @@ class MapsOffline;
 class MapsSources;
 class MapsSearch;
 class PluginManager;
+class MapsGui;
 class SQLiteDB;
 
 class SvgGui;
@@ -87,12 +88,9 @@ public:
   typedef std::function<void(int)> PickResultStepper;
   void setPickResult(LngLat pos, std::string namestr, const std::string& propstr, PickResultStepper = {});
   const YAML::Node& sceneConfig();
-  void placeInfoPluginError(const char* err);
-  int getPanelWidth() const;
   std::string getPlaceTitle(const Properties& props) const;
   void gotoCameraPos(const CameraPosition& campos);
   void lookAt(LngLat a, LngLat b, float maxZoom = 16, float rotation = 0, float tilt = 0);
-  void updateLocPlaceInfo();
   std::shared_ptr<TileSource> getElevationSource();
   void toggleFollow();
   void onFileDropped(std::unique_ptr<PlatformFile> file);
@@ -116,14 +114,12 @@ public:
   LngLat tapLocation = {NAN, NAN};
   bool tapIsLongPress = false;
   bool searchActive = false;
-  int placeInfoProviderIdx = 0;
   //int gpsSatsUsed = 0;
   bool currLocPlaceInfo = false;  // special case of showing place info for current location
   bool hasLocation = false;
   bool glNeedsInit = true;
   bool drawOnMap = false;
   bool appSuspended = false;
-  float topInset = 0, bottomInset = 0;
   int64_t historyMaxAge = 0;
 
   std::vector<SceneUpdate> sceneUpdates;
@@ -134,6 +130,7 @@ public:
   std::unique_ptr<Map> map;
   std::unique_ptr<Painter> painter;
   std::unique_ptr<Window> win;
+  std::unique_ptr<MapsGui> ui;  // after win so destroyed before it
 
   std::shared_ptr<ClientDataSource> tracksDataSource;
   std::unique_ptr<TouchHandler> touchHandler;
@@ -144,56 +141,19 @@ public:
   std::unique_ptr<MapsSearch> mapsSearch;
   std::unique_ptr<PluginManager> pluginManager;
 
-  // GUI
   void createGUI(SDL_Window* sdlWin);
-  void setWindowLayout(int fbWidth, int fbHeight);
-  void showPanel(Widget* panel, bool isSubPanel = false);
-  void maximizePanel(bool maximize);
-  bool popPanel();
-  Toolbar* createPanelHeader(const SvgNode* icon, const char* title);
-  Button* createPanelButton(const SvgNode* icon, const char* title, Widget* panel, bool menuitem = false);
-  Widget* createMapPanel(Toolbar* header, Widget* content, Widget* fixedContent = NULL, bool canMinimize = true);
-  void addPlaceInfo(const char* icon, const char* title, const char* value);
   void dumpTileContents(float x, float y);
   bool drawFrame(int fbWidth, int fbHeight);
   void setDpi(float dpi);
-  Button* addUndeleteItem(const std::string& title, const SvgNode* icon, std::function<void()> callback);
-
-  Widget* currLayout = NULL;
-  Splitter* panelSplitter = NULL;
-  Widget* panelSeparator = NULL;
-  Widget* panelContainer = NULL;
-  Widget* panelContent = NULL;
-  Widget* mainTbContainer = NULL;
-  Widget* bottomPadding = NULL;
-  Widget* infoPanel = NULL;
-  Widget* infoContent = NULL;
-  Menubar* mainToolbar = NULL;
-  Widget* mapsContent = NULL;
-  MapsWidget* mapsWidget = NULL;
-  Button* reorientBtn = NULL;
-  Button* recenterBtn = NULL;
-  Widget* gpsStatusBtn = NULL;
-  CrosshairWidget* crossHair = NULL;
-  Widget* legendContainer = NULL;
-  ScaleBarWidget* scaleBar = NULL;
-  SharedMenu* colorPickerMenu = NULL;
-  std::vector<Widget*> panelHistory;
-  std::vector<Widget*> panelPages;
-  std::unique_ptr<ManageColorsDialog> customColorDialog;
-  Widget* panelToSkip = NULL;
-  Menu* undeleteMenu = NULL;
-  Pager* panelPager = NULL;
-  Button* terrain3dCb = NULL;
-  Button* followGPSBtn = NULL;
-  ProgressCircleWidget* progressWidget = NULL;
-  std::function<bool(SvgGui*, Widget*, SDL_Event*)> pagerEventFilter;
-  TextLabel* attribText = NULL;
-
-  Timer* progressTimer = NULL;
-  float currProgress = 1;
-
-  enum EventTypes { PANEL_CLOSED=0xE001, PANEL_OPENED };
+  // actions (from GUI)
+  void recenter();
+  void reorient();
+  void toggleSensors();
+  void setMetricUnits(bool metric);
+  void showPlaceBorder(const std::string& osmId, bool persist);
+  void debugSetLocation();
+  void addDebugMenus(Menu* overflowMenu);
+  void clearPickResult();
 
   static bool openURL(const char* url);
   static SvgNode* uiIcon(const char* id);
@@ -257,12 +217,7 @@ public:
 private:
   void saveConfig();
   void sendMapEvent(MapEvent_t event);
-  void showPanelContainer(bool show);
-  void clearPickResult();
   void updateLocMarker();
-
-  void populateColorPickerMenu();
-  void customizeColors(Color initialColor, std::function<void(Color)> callback);
 
   // needs to be deleted before Map because texture deletion uses RenderState
   // - weak_ptr<Texture> doesn't work when we load texture ourselves
@@ -272,8 +227,6 @@ private:
   bool flyingToCurrLoc = false;
   bool initToCurrLoc = false;
   bool sensorsEnabled = PLATFORM_MOBILE;
-  bool panelMaximized = false;
-  bool panelMinimized = false;
   bool locMarkerNeedsUpdate = true;
   bool persistBounds = false;
   int shuffleSeed = 0;
