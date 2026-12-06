@@ -461,6 +461,12 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     float spd = loc.hasSpeed() ? loc.getSpeed() : Float.NaN;  // m/s
     float spderr = loc.getSpeedAccuracyMetersPerSecond();  // speed accuracy in m/s
     long time = loc.getTime();  // ms since unix epoch
+    // getAltitude() is above WGS84 ellipsoid; use altitude above mean sea level (geoid) if provided (API 34+)
+    if(Build.VERSION.SDK_INT >= 34 && loc.hasMslAltitude()) {
+      alt = loc.getMslAltitudeMeters();
+      if(loc.hasMslAltitudeAccuracy())
+        alterr = loc.getMslAltitudeAccuracyMeters();
+    }
     MapsLib.updateLocation(provider, time, lat, lng, poserr, alt, alterr, dir, direrr, spd, spderr);
   }
 
