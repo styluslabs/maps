@@ -89,10 +89,6 @@ std::string lngLatToStr(LngLat ll)
   return fstring("%.6f, %.6f", ll.latitude, ll.longitude);
 }
 
-// segfault if GLM_FORCE_CTOR_INIT is defined for some units and not others!!!
-#ifndef GLM_FORCE_CTOR_INIT
-#error "GLM_FORCE_CTOR_INIT is not defined!"
-#endif
 LngLat tileCoordToLngLat(const TileID& tileId, const glm::vec2& tileCoord)
 {
   using namespace Tangram;

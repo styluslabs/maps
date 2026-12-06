@@ -3,7 +3,7 @@
 #include "gpxfile.h"
 #include "ugui/widgets.h"
 #include "isect2d.h"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 
 class MapsApp;
 

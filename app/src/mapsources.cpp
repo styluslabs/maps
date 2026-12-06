@@ -683,7 +683,7 @@ void MapsSources::populateSceneVars()
       }
       else if(valtype == "color") {
         auto c = Tangram::YamlUtil::getColorAsVec4(value);
-        ColorPicker* cp = createColorPicker(app->colorPickerMenu, Color::fromFloat(c.r, c.g, c.b, c.a));
+        ColorPicker* cp = createColorPicker(app->colorPickerMenu, Color::fromFloat(c.x, c.y, c.z, c.w));
         cp->onColor = [=](Color newcolor){
           updateSceneVar("global." + name, YAML::Node(colorToStr(newcolor)), onchange, reload);
         };

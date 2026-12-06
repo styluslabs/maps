@@ -5,7 +5,7 @@
 #include "ulib/color.h"
 
 #include "tangram.h"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 
 #define SQLITEPP_LOGW LOGW
 #define SQLITEPP_LOGE LOGE

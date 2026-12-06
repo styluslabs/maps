@@ -12,7 +12,7 @@
 
 #include "gaml/src/yaml.h"
 #include "util/mapProjection.h"
-#include "glm/glm.hpp"
+#include "util/glm.h"
 
 #include "ugui/svggui.h"
 #include "ugui/widgets.h"
