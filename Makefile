@@ -29,14 +29,11 @@ else
 endif
 DEFS += LOG_LEVEL=$(LOG_LEVEL)
 
-# if deferred eval, make sure to only use for source that needs GIT_REV
-# refs: https://stackoverflow.com/questions/17097263
-# fixed length so hash in binary doesn't depend on number of objects in local repo
-GIT_REV := $(shell git rev-parse --short=8 HEAD || wsl git rev-parse --short=8 HEAD)
-GIT_TAGCOUNT := $(shell git rev-list --count --tags --no-walk || wsl git rev-list --count --tags --no-walk)
-GIT_DESCRIBE := $(shell git describe --tags --dirty || wsl git describe --tags --dirty)
-# use commit date instead of __DATE__ for reproducible builds
-GIT_DATE := $(shell git log -1 --format=%cs || wsl git log -1 --format=%cs)
+# version from git tags (GIT_REV, GIT_DATE, GIT_DESCRIBE, VERSION_CODE, ...; see version.mk): alpha and beta tags
+#  count as releases, since earlier releases' version codes counted them; keep in sync w/ app/android/gww and
+#  .github/rbtlog recipe
+RELEASE_TAGS = v* alpha* beta*
+include deps/ulib/make/version.mk
 ## common modules
 include tangram-es/core/module.mk
 include module.mk
@@ -64,7 +61,7 @@ MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 include $(ADD_MODULE)
 
 RESOURCES = app/windows/resources.rc
-RCFLAGS = /DVERSIONSTR=\"$(GIT_DESCRIBE)\" /DVERSIONCSV="1,0,$(GIT_TAGCOUNT),0"
+RCFLAGS = /DVERSIONSTR=\"$(GIT_DESCRIBE)\" /DVERSIONCSV="$(VERSION_CSV)"
 #/DVERSIONSTR=\"$(MAJORVER).$(MINORVER).$(GITTAGCOUNT)\" /DVERSIONCSV="$(MAJORVER),$(MINORVER),$(GITTAGCOUNT),0"
 #INCSYS += ../SDL/include
 DEFS += TANGRAM_WINDOWS _USE_MATH_DEFINES UNICODE NOMINMAX FONS_WPATH
@@ -171,7 +168,7 @@ APPDIR = Ascend.app
 INFOPLIST = app/ios/Info.plist
 # version: keep in sync w/ MARKETING_VERSION in Xcode project
 PLISTENV = PRODUCT_BUNDLE_IDENTIFIER=com.styluslabs.maps MARKETING_VERSION=1.4.0 \
-  CURRENT_PROJECT_VERSION=$(GIT_TAGCOUNT) MINIMUM_OS_VERSION=$(IOS_MIN)
+  CURRENT_PROJECT_VERSION=$(VERSION_CODE) MINIMUM_OS_VERSION=$(IOS_MIN)
 # only git tracked files from assets/ (desktop app writes cache/, config.yaml, etc. there)
 IOSRES_GIT = assets
 ICON1024 = app/ios/maps/Assets.xcassets/AppIcon.appiconset/ios1024.png

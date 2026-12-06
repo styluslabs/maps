@@ -15,7 +15,7 @@ versions:
           - sed -r '/signingConfigs.debug/d' -i app/android/app/build.gradle
           - cd app/android
           - git clone https://codeberg.org/IzzyOnDroid/gradlew.py
-          - gradlew.py/gradlew.py -v assembleRelease -Papp_versioncode=$(git tag -l | wc -l) -Papp_versionname=$(git describe --tags)
+          - gradlew.py/gradlew.py -v assembleRelease -Papp_versioncode=$(git tag -l --merged HEAD 'v*' 'alpha*' 'beta*' | wc -l) -Papp_versionname=$(git describe --tags --match 'v*')
           - find . -name '*.apk'
           - mv app/build/outputs/apk/release/*unsigned.apk /outputs/unsigned.apk
         build_cpus: 4

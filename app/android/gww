@@ -50,4 +50,7 @@ if [ ! -x "$DIST_DIR/bin/gradle" ]; then
 fi
 
 [ -z "$ANDROID_HOME" ] && export ANDROID_HOME="$HOME/android-sdk"
-"$DIST_DIR/bin/gradle" "$@" -Papp_versioncode=`git tag -l | wc -l` -Papp_versionname=`git describe --tags --dirty`
+# version code: number of release tags reachable from HEAD; name: e.g. v1.1-rc2 (see ulib/make/version.mk; same
+#  RELEASE_TAGS as Makefile and .github/rbtlog recipe)
+"$DIST_DIR/bin/gradle" "$@" -Papp_versioncode=$(git tag -l --merged HEAD 'v*' 'alpha*' 'beta*' | wc -l) \
+  -Papp_versionname=$(git describe --tags --match 'v*' --dirty)

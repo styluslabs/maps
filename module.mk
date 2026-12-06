@@ -42,7 +42,7 @@ MODULE_DEFS_PRIVATE = PUGIXML_NO_XPATH PUGIXML_NO_EXCEPTIONS SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
 
-$(OBJDIR)/$(MODULE_BASE)/app/src/mapsapp.$(OBJEXT): DEFS_PRIVATE += MAPS_GIT_REV=$(GIT_REV) MAPS_GIT_DATE=$(GIT_DATE) MAPS_GIT_COUNT=$(GIT_TAGCOUNT) MAPS_GIT_TAG=$(GIT_DESCRIBE)
+$(OBJDIR)/$(MODULE_BASE)/app/src/mapsapp.$(OBJEXT): DEFS_PRIVATE += MAPS_GIT_REV=$(GIT_REV) MAPS_GIT_DATE=$(GIT_DATE) MAPS_GIT_COUNT=$(VERSION_CODE) MAPS_GIT_TAG=$(GIT_DESCRIBE)
 
 # always rebuild source w/ version info for distribution packages (FORCE is never up to date; goal is always
 #  given explicitly for packages, so FORCE can't become the default goal)
