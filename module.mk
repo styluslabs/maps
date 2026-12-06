@@ -23,10 +23,10 @@ MODULE_SOURCES = \
   deps/ugui/widgets.cpp        \
   deps/ugui/textedit.cpp       \
   deps/ugui/colorwidgets.cpp   \
-  deps/ulib/geom.cpp           \
-  deps/ulib/image.cpp          \
-  deps/ulib/path2d.cpp         \
-  deps/ulib/painter.cpp        \
+  deps/usvg/geom.cpp           \
+  deps/usvg/image.cpp          \
+  deps/usvg/path2d.cpp         \
+  deps/usvg/painter.cpp        \
   deps/usvg/svgnode.cpp        \
   deps/usvg/svgstyleparser.cpp \
   deps/usvg/svgparser.cpp      \

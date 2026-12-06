@@ -2,7 +2,7 @@
 
 #include "ulib/stringutil.h"
 #include "ulib/fileutil.h"
-#include "ulib/color.h"
+#include "usvg/color.h"
 
 #include "tangram.h"
 #include "util/glm.h"
