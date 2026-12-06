@@ -20,6 +20,7 @@ public:
   // sensors for track recording (pressure in hPa, nsteps = number of steps detected up to time)
   void updatePressure(double time, double hPa);  // barometer is used whenever location is on, not only recording
   void updateSteps(double time, int nsteps);
+  void logLocation(const Location& loc);  // raw location to sensor log
   Location fuseLocation(const Location& loc);  // altitude from barometer (if available)
   void onMapEvent(MapEvent_t event);
   void addRoute(std::vector<Waypoint>&& route);
@@ -52,6 +53,7 @@ public:
   bool useBaro = true;  // fused barometric altitude (barometer not used if false)
   bool usePedometer = true;  // steps for stationary detection (step detector not used if false)
   bool filterStationary = true;  // don't record points while stationary
+  bool logSensors = true;  // write raw sensor data to <track>.gpx.sensors.csv while recording (for tuning)
 
 private:
   void loadTracks(bool archived);
@@ -113,6 +115,8 @@ private:
   double recordBaroOffset = INFINITY;  // last baro offset written to recordGPXStrm (inf: none written yet)
   BaroAltFilter baroFilter;
   MotionDetector motionDetector;
+  FILE* sensorLog = NULL;
+  FILE* getSensorLog();
   int serviceState() const;
   Timer* recordTimer = NULL;
   std::string trackSummary;

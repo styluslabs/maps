@@ -110,16 +110,38 @@ void MapsTracks::updateLocation(const Location& loc)
   recordGPXStrm->flush();
 }
 
+FILE* MapsTracks::getSensorLog()
+{
+  if(!sensorLog && logSensors && recordTrack && !recordedTrack.filename.empty()) {
+    sensorLog = fopen((recordedTrack.filename + ".sensors.csv").c_str(), "ab");
+    if(sensorLog)
+      fputs("# L,time,lat,lng,poserr,alt,alterr,dir,spd,spderr | P,time,hPa | S,time,nsteps\n", sensorLog);
+  }
+  return sensorLog;
+}
+
+void MapsTracks::logLocation(const Location& loc)
+{
+  if(!recordTrack || !getSensorLog()) return;
+  fprintf(sensorLog, "L,%.3f,%.7f,%.7f,%.1f,%.2f,%.1f,%.1f,%.2f,%.2f\n", loc.time, loc.lat, loc.lng,
+      loc.poserr, loc.alt, loc.alterr, loc.dir, loc.spd, loc.spderr);
+  fflush(sensorLog);  // Android kills w/ SIGKILL
+}
+
 void MapsTracks::updatePressure(double time, double hPa)
 {
   if(!useBaro) return;
   baroFilter.addPressure(time, hPa);  // duplicates (activity and service while recording) are ignored
+  if(getSensorLog())
+    fprintf(sensorLog, "P,%.3f,%.4f\n", time, hPa);  // flushed w/ next location
 }
 
 void MapsTracks::updateSteps(double time, int nsteps)
 {
   if(!recordTrack) return;
   motionDetector.addSteps(time, nsteps);
+  if(getSensorLog())
+    fprintf(sensorLog, "S,%.3f,%d\n", time, nsteps);
 }
 
 int MapsTracks::serviceState() const
@@ -1101,6 +1123,9 @@ void MapsTracks::createTrackPanel()
     recordedTrack.modified = !saveTrack(&recordedTrack);
     if(recordTrack)
       app->setServiceState(0);
+    if(sensorLog)
+      fclose(sensorLog);
+    sensorLog = NULL;
     //updateDB(&recordedTrack);
     tracks.push_back(std::move(recordedTrack));
     recordedTrack = GpxFile();
@@ -1269,6 +1294,7 @@ Button* MapsTracks::createPanel()
   useBaro = app->config["tracks"]["baro_altitude"].as<bool>(true);
   filterStationary = app->config["tracks"]["stationary_filter"].as<bool>(true);
   usePedometer = app->config["tracks"]["pedometer"].as<bool>(true);
+  logSensors = app->config["tracks"]["log_sensors"].as<bool>(true);  // for tuning; default off later
 
   createTrackListPanel();
   createTrackPanel();

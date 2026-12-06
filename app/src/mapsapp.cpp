@@ -1055,6 +1055,7 @@ void MapsApp::updateLocation(const Location& rawLoc)
   double dt = rawLoc.time - currLocation.time;
   if(std::abs(dt) < 0.1 && rawLoc.lngLat() == currLocation.lngLat())
     return;
+  mapsTracks->logLocation(rawLoc);
 
   double dr = lngLatDist(rawLoc.lngLat(), currLocation.lngLat());
   double dh = rawLoc.alt - currLocation.alt;
