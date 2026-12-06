@@ -45,7 +45,7 @@ void MapsTracks::updateLocation(const Location& loc)
     double spd = std::isnan(loc.spd) ? dist/dt : loc.spd;
     currSpeed = a*currSpeed + (1-a)*spd;
     // note MapsApp::updateLocation() has already filtered out points w/ poserr increased too much vs. prev
-    if(dist < minTrackDist && dt < minTrackTime && vert < minTrackDist)
+    if(dist < minTrackDist && dt < minTrackTime && std::abs(vert) < minTrackDist)
       return;
     lastTrackPtTime = mSecSinceEpoch();
     plotView->setDirty();
