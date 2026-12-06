@@ -317,6 +317,11 @@ void iosApp_updatePressure(double time, float hPa)
   MapsApp::runOnMainThread([=](){ app->mapsTracks->updatePressure(time, hPa); });
 }
 
+void iosApp_updateSteps(double time, int nsteps)
+{
+  MapsApp::runOnMainThread([=](){ app->mapsTracks->updateSteps(time, nsteps); });
+}
+
 void iosApp_updateOrientation(double time, float azimuth, float pitch, float roll)
 {
   MapsApp::runOnMainThread([=](){ app->updateOrientation(time, azimuth, pitch, roll); });

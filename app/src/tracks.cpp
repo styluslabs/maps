@@ -44,6 +44,9 @@ void MapsTracks::updateLocation(const Location& loc)
     // GPS speed can be more accurate than dist/time due to e.g. doppler measurements of GPS signal
     double spd = std::isnan(loc.spd) ? dist/dt : loc.spd;
     currSpeed = a*currSpeed + (1-a)*spd;
+    // GPS position wanders while stationary; distance from last point is included when moving again
+    if(filterStationary && motionDetector.update(loc, prev.loc))
+      return;
     // note MapsApp::updateLocation() has already filtered out points w/ poserr increased too much vs. prev
     if(dist < minTrackDist && dt < minTrackTime && std::abs(vert) < minTrackDist)
       return;
@@ -113,9 +116,16 @@ void MapsTracks::updatePressure(double time, double hPa)
   baroFilter.addPressure(time, hPa);  // duplicates (activity and service while recording) are ignored
 }
 
+void MapsTracks::updateSteps(double time, int nsteps)
+{
+  if(!recordTrack) return;
+  motionDetector.addSteps(time, nsteps);
+}
+
 int MapsTracks::serviceState() const
 {
-  return MapsApp::SERVICE_RECORD | (useBaro ? MapsApp::SERVICE_BARO : 0);
+  return MapsApp::SERVICE_RECORD | (useBaro ? MapsApp::SERVICE_BARO : 0)
+      | (usePedometer && filterStationary ? MapsApp::SERVICE_STEPS : 0);
 }
 
 Location MapsTracks::fuseLocation(const Location& loc)
@@ -816,6 +826,7 @@ void MapsTracks::startRecording()
 {
   recordTrack = true;
   recordStats = TrackStats(true, false, speedInvTau, vertSpeedWindow);
+  motionDetector.reset();  // baroFilter is kept running, so offset has usually converged at start of recording
   app->setServiceState(serviceState(), gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
   std::string timestr = ftimestr("%FT%H.%M.%S");
   FSPath gpxPath(app->baseDir, "tracks/" + timestr + ".gpx");
@@ -1077,6 +1088,7 @@ void MapsTracks::createTrackPanel()
     if(recordTrack)
       plotView->setEditMode(false);  // hide track editing controls
     recordStats = TrackStats(true, recordedTrack.hasSpeed, speedInvTau, vertSpeedWindow);  // track may be edited while paused
+    motionDetector.reset();  // resume counts as moving
     app->setServiceState(recordTrack ? serviceState() : 0, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
     updateNotification();  // in case app was restarted w/ recording paused
   };
@@ -1255,6 +1267,8 @@ Button* MapsTracks::createPanel()
   minTrackTime = app->config["tracks"]["min_time"].as<double>(5);
   gpsSamplePeriod = app->config["tracks"]["sample_period"].as<float>(1.0f);
   useBaro = app->config["tracks"]["baro_altitude"].as<bool>(true);
+  filterStationary = app->config["tracks"]["stationary_filter"].as<bool>(true);
+  usePedometer = app->config["tracks"]["pedometer"].as<bool>(true);
 
   createTrackListPanel();
   createTrackPanel();

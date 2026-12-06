@@ -30,6 +30,7 @@ void iosApp_updateLocation(double time, double lat, double lng, float poserr,
     double alt, float alterr, float dir, float direrr, float spd, float spderr);
 void iosApp_updateOrientation(double time, float azimuth, float pitch, float roll);
 void iosApp_updatePressure(double time, float hPa);  // time in seconds since epoch
+void iosApp_updateSteps(double time, int nsteps);
 void iosApp_getGLConfig(int* samplesOut);
 
 // app -> iOS; in GLViewController.m

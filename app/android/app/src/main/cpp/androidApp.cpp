@@ -851,6 +851,11 @@ JNI_FN(updatePressure)(JNIEnv* env, jclass, jdouble time, jfloat hPa)
   MapsApp::runOnMainThread([=](){ app->mapsTracks->updatePressure(time, hPa); });
 }
 
+JNI_FN(updateSteps)(JNIEnv* env, jclass, jdouble time, jint nsteps)
+{
+  MapsApp::runOnMainThread([=](){ app->mapsTracks->updateSteps(time, nsteps); });
+}
+
 JNI_FN(updateGpsStatus)(JNIEnv* env, jclass, int satsVisible, int satsUsed)
 {
   MapsApp::runOnMainThread([=](){ app->updateGpsStatus(satsVisible, satsUsed); });

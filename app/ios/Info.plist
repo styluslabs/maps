@@ -111,7 +111,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Access is needed to show your current location on the map</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Motion data (barometer) is used for accurate altitude.</string>
+	<string>Motion data (barometer, steps) is used for accurate altitude and to detect stops during track recording.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Access is needed to import geotagged photos</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

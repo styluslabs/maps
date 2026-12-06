@@ -12,6 +12,8 @@
 @interface MapsLocationMgr : NSObject<CLLocationManagerDelegate>
   @property (nonatomic, strong) CLLocationManager *locationManager;
   @property (nonatomic, strong) CMAltimeter *altimeter;
+  @property (nonatomic, strong) CMPedometer *pedometer;
+  @property (nonatomic) NSInteger pedometerSteps;
   @property (nonatomic) BOOL baroEnabled;  // set by native code (config tracks.baro_altitude)
 //@property (nonatomic, strong) NSString *instanceName;
 @end
@@ -71,11 +73,38 @@
   }];
 }
 
-- (void)setBackgroundState:(BOOL)enabled {
+// state: MapsApp::setServiceState() flags (0 to stop)
+- (void)setBackgroundState:(int)state {
+  BOOL enabled = state ? YES : NO;
   if(enabled && [CLLocationManager authorizationStatus] != kCLAuthorizationStatusAuthorizedAlways)
     [self.locationManager requestAlwaysAuthorization];
   self.locationManager.allowsBackgroundLocationUpdates = enabled;
   self.locationManager.pausesLocationUpdatesAutomatically = !enabled;
+  enabled ? [self startMotionSensors:state] : [self stopMotionSensors];
+}
+
+// pedometer (stationary detection) while recording (altimeter runs w/ location, see startAltimeter)
+- (void)startMotionSensors:(int)state {
+  [self stopMotionSensors];
+  if((state & 4) && [CMPedometer isStepCountingAvailable]) {  // SERVICE_STEPS
+    if(!self.pedometer)
+      self.pedometer = [[CMPedometer alloc] init];
+    self.pedometerSteps = 0;
+    // handler is called on a background queue w/ cumulative step count
+    [self.pedometer startPedometerUpdatesFromDate:[NSDate date] withHandler:^(CMPedometerData* data, NSError* error) {
+      if(!data) return;
+      NSInteger steps = data.numberOfSteps.integerValue;
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if(steps > self.pedometerSteps)
+          iosApp_updateSteps(data.endDate.timeIntervalSince1970, int(steps - self.pedometerSteps));
+        self.pedometerSteps = steps;
+      });
+    }];
+  }
+}
+
+- (void)stopMotionSensors {
+  [self.pedometer stopPedometerUpdates];
 }
 
 - (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status {
@@ -384,7 +413,7 @@ void iosPlatform_setServiceState(void* _vc, int state, float intervalSec, float 
 {
   GLViewController* vc = (__bridge GLViewController*)_vc;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [vc->mapsLocationMgr setBackgroundState:(state ? YES : NO)];
+    [vc->mapsLocationMgr setBackgroundState:state];
   });
 }
 

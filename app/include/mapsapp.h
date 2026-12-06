@@ -211,8 +211,8 @@ public:
   enum { SENSOR_LOCATION = 1, SENSOR_BARO = 2 };
   static void setSensorsEnabled(int sensors);
   int sensorFlags() const;
-  // state: 0 to stop, else SERVICE_RECORD | sensors to use while recording (SERVICE_BARO)
-  enum { SERVICE_RECORD = 1, SERVICE_BARO = 2 };
+  // state: 0 to stop, else SERVICE_RECORD | sensors to use while recording (SERVICE_BARO, SERVICE_STEPS)
+  enum { SERVICE_RECORD = 1, SERVICE_BARO = 2, SERVICE_STEPS = 4 };
   static void setServiceState(int state, float intervalSec = 0, float minDist = 0);
   // text and chronometer start time (ms since epoch) for track recording notification (Android only)
   static void updateServiceNotification(const char* text, int64_t startMs);

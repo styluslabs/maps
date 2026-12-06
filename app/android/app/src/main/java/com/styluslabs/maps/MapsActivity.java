@@ -91,8 +91,9 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
   public static final int PERM_REQ_LOCATION = 1;
   public static final int PERM_REQ_NOTIFICATIONS = 2;
   public static final int PERM_REQ_MEDIA = 3;
+  public static final int PERM_REQ_ACTIVITY = 4;
   // MapsApp::setServiceState() state flags
-  public static final int SERVICE_RECORD = 1, SERVICE_BARO = 2;
+  public static final int SERVICE_RECORD = 1, SERVICE_BARO = 2, SERVICE_STEPS = 4;
   private int pendingServiceState = SERVICE_RECORD;  // state to start after notification permission is granted
 
   @Override
@@ -199,6 +200,10 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     case PERM_REQ_NOTIFICATIONS:
       if(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
         setServiceState(pendingServiceState, 0.1f, 0);
+      break;
+    case PERM_REQ_ACTIVITY:
+      if(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        MapsService.onStepPermissionGranted();
       break;
     case PERM_REQ_MEDIA:
       if(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
@@ -408,6 +413,11 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
         showBatteryOptimizationRationale();  // we can still continue to start service
 
       if(state > 0) {
+        // step detector (for stationary detection while recording) needs ACTIVITY_RECOGNITION permission; recording
+        //  works w/o it (system stops asking after user denies twice)
+        if((state & SERVICE_STEPS) != 0 && !MapsService.canUseStepSensor(MapsActivity.this)
+            && mSensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null)
+          requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, PERM_REQ_ACTIVITY);
         Intent intent = new Intent(getApplicationContext(), MapsService.class).setAction(MapsService.START_RECORDING);
         intent.putExtra(MapsService.EXTRA_INTERVAL, intervalSec);
         intent.putExtra(MapsService.EXTRA_DISTANCE, minDist);

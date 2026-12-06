@@ -7,7 +7,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.ComponentCallbacks2;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.Manifest;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -39,6 +41,8 @@ public class MapsService extends Service implements LocationListener
   //private boolean isRecording = false;
   private LocationManager locationManager;
   private SensorManager sensorManager;
+  private boolean stepSensorRegistered = false;
+  private int serviceState = 0;
   // notification content set from native code (possibly before service is started)
   private static MapsService instance = null;
   private static String notifyText = null;
@@ -78,22 +82,35 @@ public class MapsService extends Service implements LocationListener
     return (System.currentTimeMillis() + (event.timestamp - SystemClock.elapsedRealtimeNanos())/1.0E6)/1000.0;
   }
 
-  // barometer (altitude) for track recording in background (MapsActivity reads barometer while in foreground)
+  // barometer (altitude) and step detector (stationary detection) for track recording in background (MapsActivity
+  //  reads barometer while in foreground)
   private final SensorEventListener sensorListener = new SensorEventListener() {
     @Override
     public void onSensorChanged(SensorEvent event)
     {
-      if(event.sensor.getType() == Sensor.TYPE_PRESSURE)
-        MapsLib.updatePressure(eventTime(event), event.values[0]);
+      double time = eventTime(event);
+      int type = event.sensor.getType();
+      if(type == Sensor.TYPE_PRESSURE)
+        MapsLib.updatePressure(time, event.values[0]);
+      else if(type == Sensor.TYPE_STEP_DETECTOR)
+        MapsLib.updateSteps(time, 1);
     }
 
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {}
   };
 
+  // step detector requires ACTIVITY_RECOGNITION permission on API 29+ (requested by MapsActivity)
+  public static boolean canUseStepSensor(android.content.Context ctx)
+  {
+    return Build.VERSION.SDK_INT < 29 || ctx.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION)
+        == PackageManager.PERMISSION_GRANTED;
+  }
+
   private void startSensors(int state)
   {
     stopSensors();
+    serviceState = state;
     if(sensorManager == null)
       sensorManager = (SensorManager)getSystemService(SENSOR_SERVICE);
     Sensor pressure = (state & MapsActivity.SERVICE_BARO) != 0 ?
@@ -102,12 +119,31 @@ public class MapsService extends Service implements LocationListener
     //  to keep samples while CPU sleeps (if it has a FIFO)
     if(pressure != null)
       sensorManager.registerListener(sensorListener, pressure, 1000000, 2000000);
+    registerStepSensor();
+  }
+
+  private void registerStepSensor()
+  {
+    if(sensorManager == null || stepSensorRegistered || (serviceState & MapsActivity.SERVICE_STEPS) == 0
+        || !canUseStepSensor(this)) return;
+    Sensor steps = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
+    if(steps != null)
+      stepSensorRegistered = sensorManager.registerListener(sensorListener, steps,
+          SensorManager.SENSOR_DELAY_NORMAL, 2000000);
   }
 
   private void stopSensors()
   {
     if(sensorManager != null)
       sensorManager.unregisterListener(sensorListener);
+    stepSensorRegistered = false;
+  }
+
+  // called by MapsActivity when ACTIVITY_RECOGNITION permission is granted
+  public static synchronized void onStepPermissionGranted()
+  {
+    if(instance != null)
+      instance.registerStepSensor();
   }
 
   @Override

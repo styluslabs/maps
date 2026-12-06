@@ -483,6 +483,24 @@ bool BaroAltFilter::update(Location& loc)
   return true;
 }
 
+// MotionDetector
+
+bool MotionDetector::update(const Location& loc, const Location& anchor)
+{
+  double dist = 1000*lngLatDist(loc.lngLat(), anchor.lngLat());
+  bool moving = lastMoveTime < 0  // first location
+      || (loc.spd > minSpeed && loc.time - lastFastTime <= speedWindow)  // ignore single speed outliers
+      || loc.time - lastStepTime <= stepWindow
+      || dist > std::max(minDist, 2.0*loc.poserr)
+      || std::abs(loc.baroalt - anchor.baroalt) > minVert;  // false if either is NaN
+  if(loc.spd > minSpeed)  // false for NaN (no speed) and negative (iOS: invalid)
+    lastFastTime = loc.time;
+  if(moving)
+    lastMoveTime = loc.time;
+  stationary = loc.time - lastMoveTime >= pauseDelay;
+  return stationary;
+}
+
 #ifndef GPXFILE_STANDALONE
 // Tangram stores marker coords normalized to marker extent (max of bbox width, height) and line width is in
 //  same coords, so for large marker (e.g. route), width becomes too small (passed as round(float * 4096))

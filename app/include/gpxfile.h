@@ -194,6 +194,31 @@ private:
   double heightAt(double t) const;
 };
 
+// Stationary detection for track recording: stationary after pauseDelay w/o any evidence of motion: GPS speed
+//  above minSpeed, step detected, distance from anchor (last recorded point) above max(minDist, 2*poserr), or
+//  barometric height change from anchor above minVert; moving again as soon as there is evidence (like Strava's
+//  GPS auto-pause: pause slowly, resume quickly)
+class MotionDetector
+{
+public:
+  void addSteps(double time, int nsteps) { if(nsteps > 0) lastStepTime = std::max(lastStepTime, time); }
+  bool update(const Location& loc, const Location& anchor);
+  void reset() { *this = MotionDetector(); }
+
+  double pauseDelay = 10;  // seconds
+  double minSpeed = 0.5;  // m/s
+  double minDist = 20;  // meters
+  double minVert = 2;  // meters
+  double stepWindow = 5;  // seconds; steps within this time before location count as motion
+  double speedWindow = 3;  // seconds; speed counts if above minSpeed for two locations within this time
+
+  bool stationary = false;
+private:
+  double lastMoveTime = -1;  // < 0 until first update
+  double lastFastTime = -1E10;  // last location w/ speed > minSpeed
+  double lastStepTime = -1E10;
+};
+
 namespace pugi { class xml_node; }
 // baroOffset: if not NULL, offset between alt and baroalt last written (NaN if none), updated by saveWaypoint;
 //  offset is only written when changed (as <sl:baro off=""/>), so state must be kept for consecutive points

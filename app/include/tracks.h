@@ -17,8 +17,9 @@ public:
   Button* createPanel();
   void addPlaceActions(Toolbar* tb);
   void updateLocation(const Location& loc);
-  // pressure in hPa; barometer is used whenever location is on, not only recording
-  void updatePressure(double time, double hPa);
+  // sensors for track recording (pressure in hPa, nsteps = number of steps detected up to time)
+  void updatePressure(double time, double hPa);  // barometer is used whenever location is on, not only recording
+  void updateSteps(double time, int nsteps);
   Location fuseLocation(const Location& loc);  // altitude from barometer (if available)
   void onMapEvent(MapEvent_t event);
   void addRoute(std::vector<Waypoint>&& route);
@@ -49,6 +50,8 @@ public:
   float gpsSamplePeriod = 1.0f;  // seconds
   double vertSpeedWindow = 600;  // seconds; ascent/descent speed while recording is over this window
   bool useBaro = true;  // fused barometric altitude (barometer not used if false)
+  bool usePedometer = true;  // steps for stationary detection (step detector not used if false)
+  bool filterStationary = true;  // don't record points while stationary
 
 private:
   void loadTracks(bool archived);
@@ -109,6 +112,7 @@ private:
   std::unique_ptr<FileStream> recordGPXStrm;
   double recordBaroOffset = INFINITY;  // last baro offset written to recordGPXStrm (inf: none written yet)
   BaroAltFilter baroFilter;
+  MotionDetector motionDetector;
   int serviceState() const;
   Timer* recordTimer = NULL;
   std::string trackSummary;
