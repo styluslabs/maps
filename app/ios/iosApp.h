@@ -29,12 +29,13 @@ void iosApp_onResume();
 void iosApp_updateLocation(double time, double lat, double lng, float poserr,
     double alt, float alterr, float dir, float direrr, float spd, float spderr);
 void iosApp_updateOrientation(double time, float azimuth, float pitch, float roll);
+void iosApp_updatePressure(double time, float hPa);  // time in seconds since epoch
 void iosApp_getGLConfig(int* samplesOut);
 
 // app -> iOS; in GLViewController.m
 void iosPlatform_pickDocument(void* _vc);
 void iosPlatform_exportDocument(void* _vc, const char* filename);
-void iosPlatform_setSensorsEnabled(void* _vc, int enabled);
+void iosPlatform_setSensorsEnabled(void* _vc, int sensors);
 void iosPlatform_swapBuffers(void* _vc);
 void iosPlatform_setContextCurrent(void* _vc);
 void iosPlatform_createSharedContext(void* _vc);

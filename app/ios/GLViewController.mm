@@ -3,6 +3,7 @@
 #include "iosApp.h"
 
 #import <CoreLocation/CoreLocation.h>
+#import <CoreMotion/CoreMotion.h>
 #import <Photos/Photos.h>
 #import <PhotosUI/PhotosUI.h>
 
@@ -10,6 +11,8 @@
 
 @interface MapsLocationMgr : NSObject<CLLocationManagerDelegate>
   @property (nonatomic, strong) CLLocationManager *locationManager;
+  @property (nonatomic, strong) CMAltimeter *altimeter;
+  @property (nonatomic) BOOL baroEnabled;  // set by native code (config tracks.baro_altitude)
 //@property (nonatomic, strong) NSString *instanceName;
 @end
 
@@ -43,11 +46,29 @@
         [self.locationManager requestWhenInUseAuthorization];
     }
     [self.locationManager startUpdatingHeading];
+    [self startAltimeter];
 }
 
 - (void)stopSensors {
     [self.locationManager stopUpdatingLocation];
     [self.locationManager stopUpdatingHeading];
+    [self.altimeter stopRelativeAltitudeUpdates];
+}
+
+// barometer for altitude whenever location is on (keeps running in background while recording); first use shows
+//  motion permission prompt (NSMotionUsageDescription)
+- (void)startAltimeter {
+  [self.altimeter stopRelativeAltitudeUpdates];
+  if(!self.baroEnabled || ![CMAltimeter isRelativeAltitudeAvailable]) return;
+  if(!self.altimeter)
+    self.altimeter = [[CMAltimeter alloc] init];
+  [self.altimeter startRelativeAltitudeUpdatesToQueue:[NSOperationQueue mainQueue]
+      withHandler:^(CMAltitudeData* data, NSError* error) {
+    if(!data) return;
+    // CMLogItem.timestamp is systemUptime clock (which stops during sleep), so convert using current offset
+    NSTimeInterval t0 = [[NSDate date] timeIntervalSince1970] - [[NSProcessInfo processInfo] systemUptime];
+    iosApp_updatePressure(t0 + data.timestamp, 10*data.pressure.floatValue);  // pressure in kPa
+  }];
 }
 
 - (void)setBackgroundState:(BOOL)enabled {
@@ -349,11 +370,13 @@ void iosPlatform_exportDocument(void* _vc, const char* filename)
   });
 }
 
-void iosPlatform_setSensorsEnabled(void* _vc, int enabled)
+// sensors: MapsApp::SENSOR_* flags (0 to disable)
+void iosPlatform_setSensorsEnabled(void* _vc, int sensors)
 {
   GLViewController* vc = (__bridge GLViewController*)_vc;
   dispatch_async(dispatch_get_main_queue(), ^{
-    enabled ? [vc->mapsLocationMgr startSensors] : [vc->mapsLocationMgr stopSensors];
+    vc->mapsLocationMgr.baroEnabled = (sensors & 2) ? YES : NO;  // SENSOR_BARO
+    sensors ? [vc->mapsLocationMgr startSensors] : [vc->mapsLocationMgr stopSensors];
   });
 }
 

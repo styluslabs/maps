@@ -1043,26 +1043,33 @@ void MapsApp::updateLocPlaceInfo()
     elevnode->setText(elevToStr(elev).c_str());
 }
 
-void MapsApp::updateLocation(const Location& _loc)
+int MapsApp::sensorFlags() const
 {
-  // we may get same location twice due to service for track recording
-  double dt = _loc.time - currLocation.time;
-  if(std::abs(dt) < 0.1 && _loc.lngLat() == currLocation.lngLat() && _loc.alt == currLocation.alt)
+  return sensorsEnabled ? SENSOR_LOCATION | (mapsTracks->useBaro ? SENSOR_BARO : 0) : 0;
+}
+
+void MapsApp::updateLocation(const Location& rawLoc)
+{
+  // we may get same location twice due to service for track recording (altitude not compared since
+  //  currLocation.alt is barometric altitude while recording)
+  double dt = rawLoc.time - currLocation.time;
+  if(std::abs(dt) < 0.1 && rawLoc.lngLat() == currLocation.lngLat())
     return;
 
-  double dr = lngLatDist(_loc.lngLat(), currLocation.lngLat());
-  double dh = _loc.alt - currLocation.alt;
+  double dr = lngLatDist(rawLoc.lngLat(), currLocation.lngLat());
+  double dh = rawLoc.alt - currLocation.alt;
   float spd = currLocation.spd > 1.0f ? currLocation.spd : 1.0f;  // handle NaN
-  if(_loc.poserr > dr && _loc.alterr > std::abs(dh) && _loc.poserr > currLocation.poserr + dt*spd) {
-    LOGW("Rejecting location update: dt = %.3f s, dr = %.2f m, err = %.2f m", dt, dr, _loc.poserr);
+  if(rawLoc.poserr > dr && rawLoc.alterr > std::abs(dh) && rawLoc.poserr > currLocation.poserr + dt*spd) {
+    LOGW("Rejecting location update: dt = %.3f s, dr = %.2f m, err = %.2f m", dt, dr, rawLoc.poserr);
     return;
   }
 
   if(lowPowerMode && dt < 1 && !mapsTracks->recordTrack && followState == NO_FOLLOW &&
       dh < 10 && dr < 5*MapProjection::metersPerPixelAtZoom(int(map->getZoom()))) {
-    LOGD("Low Power mode - discarding location update: dt = %.3f s, dr = %.2f m, err = %.2f m", dt, dr, _loc.poserr);
+    LOGD("Low Power mode - discarding location update: dt = %.3f s, dr = %.2f m, err = %.2f m", dt, dr, rawLoc.poserr);
     return;
   }
+  const Location _loc = mapsTracks->fuseLocation(rawLoc);
 
   locMarkerNeedsUpdate = true;
   Point prevpt = lngLatToScreenPoint(currLocation.lngLat());
@@ -1641,6 +1648,9 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
   Button* searchBtn = mapsSearch->createPanel();
   Button* bkmkBtn = mapsBookmarks->createPanel();
   Button* tracksBtn = mapsTracks->createPanel();
+  // platform starts sensors w/o barometer; enable it if configured (MapsTracks::useBaro)
+  if(sensorsEnabled)
+    setSensorsEnabled(sensorFlags());
   Button* sourcesBtn = mapsSources->createPanel();
   Button* pluginBtn = pluginManager->createPanel();
 
@@ -1814,7 +1824,7 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
   Button* enableGPSBtn = createCheckBoxMenuItem("Enable GPS");
   enableGPSBtn->onClicked = [=](){
     sensorsEnabled = !sensorsEnabled;
-    setSensorsEnabled(sensorsEnabled);
+    setSensorsEnabled(sensorFlags());
     enableGPSBtn->setChecked(sensorsEnabled);
     recenterBtn->setIcon(MapsApp::uiIcon(sensorsEnabled ? "gps-location" : "gps-location-off"));
     hasLocation = false;  // if enabling, still need to wait for GPS status update
@@ -1839,8 +1849,8 @@ void MapsApp::createGUI(SDL_Window* sdlWin)
   recenterBtn->setIcon(MapsApp::uiIcon(sensorsEnabled ? "gps-location" : "gps-location-off"));
   recenterBtn->onClicked = [=](){
     if(!sensorsEnabled) {
-      setSensorsEnabled(true);
       sensorsEnabled = true;
+      setSensorsEnabled(sensorFlags());
       enableGPSBtn->setChecked(true);
       recenterBtn->setIcon(MapsApp::uiIcon("gps-location"));
       return;

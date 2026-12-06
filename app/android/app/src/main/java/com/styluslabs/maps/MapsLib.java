@@ -25,6 +25,7 @@ public class MapsLib
   public static native void updateLocation(int provider, long time, double lat, double lng, float poserr, double alt, float alterr, float dir, float direrr, float spd, float spderr);
   public static native void updateOrientation(long time, float azimuth, float pitch, float roll);
   public static native void updateGpsStatus(int satsVisible, int satsUsed);
+  public static native void updatePressure(double time, float hPa);  // time in seconds since epoch
   public static native void openFileDesc(int request, String filename, int fd);
   public static native void handleUri(String uri);
   public static native void imeTextUpdate(String text, int selStart, int selEnd);

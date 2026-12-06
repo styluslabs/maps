@@ -784,8 +784,9 @@ public:
 
 static LocationEvents* locEvents = nullptr;
 
-void MapsApp::setSensorsEnabled(bool enabled)
+void MapsApp::setSensorsEnabled(int sensors)
 {
+  bool enabled = sensors != 0;  // no barometer on Windows
   if(!locEvents) { return; }
   if(enabled) { locEvents->Start(); }
   else { locEvents->Stop(); }

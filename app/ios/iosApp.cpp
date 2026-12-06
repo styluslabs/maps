@@ -1,5 +1,6 @@
 #include "iosApp.h"
 #include "mapsapp.h"
+#include "tracks.h"
 
 #include "gaml/src/yaml.h"
 #include "ugui/svggui_platform.h"
@@ -135,9 +136,9 @@ void MapsApp::notifyStatusBarBG(bool isLight)
   iosPlatform_setStatusBarBG(sdlWin, isLight);
 }
 
-void MapsApp::setSensorsEnabled(bool enabled)
+void MapsApp::setSensorsEnabled(int sensors)
 {
-  iosPlatform_setSensorsEnabled(sdlWin, enabled);
+  iosPlatform_setSensorsEnabled(sdlWin, sensors);
 }
 
 void MapsApp::setServiceState(int state, float intervalSec, float minDist)
@@ -309,6 +310,11 @@ void iosApp_updateLocation(double time, double lat, double lng, float poserr,
   MapsApp::runOnMainThread([=](){
     app->updateLocation(Location{time, lat, lng, poserr, alt, alterr, dir, direrr, spd, spderr});
   });
+}
+
+void iosApp_updatePressure(double time, float hPa)
+{
+  MapsApp::runOnMainThread([=](){ app->mapsTracks->updatePressure(time, hPa); });
 }
 
 void iosApp_updateOrientation(double time, float azimuth, float pitch, float roll)

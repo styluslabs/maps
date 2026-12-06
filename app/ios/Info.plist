@@ -110,6 +110,8 @@
 	<string>Background location access is required for track recording.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Access is needed to show your current location on the map</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Motion data (barometer) is used for accurate altitude.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Access is needed to import geotagged photos</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

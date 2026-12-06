@@ -133,6 +133,8 @@ struct TrackStats
   double speedInvTau = 0.5;  // 1/time constant for estimated speed smoothing
   double windowSecs = 0;  // window for recentAscent etc.
   static constexpr double minMovingSpeed = 0.5;  // m/s; limits time counted as moving for each move
+  // threshold for vertical steps between two points w/ barometric height (Location::baroalt)
+  static constexpr double baroVertErr = 2.5;
 
   // state for incremental calculation
   size_t nextIdx = 1;  // next point to commit
@@ -154,8 +156,49 @@ private:
   void addVertStep(const std::vector<Waypoint>& locs, size_t from, size_t to, bool partial);
 };
 
+// Altitude from barometer fused w/ GPS altitude (see ~/maps/HANDOFF-sensors.md): one-state Kalman filter for
+//  the offset between barometric height and altitude, modeled as a random walk (weather); GPS altitude errors are
+//  correlated over minutes, so each GPS location only counts as a fraction dt/gpsInterval of an independent
+//  measurement w/ noise well above alterr, giving a time constant of ~10 - 15 min for the offset.  Output offset
+//  changes in steps of at least outputStep, so altitude is smooth and the offset saved in GPX rarely changes.
+//  Deterministic, so it can be replayed from a sensor log.
+class BaroAltFilter
+{
+public:
+  // pressure samples must be added in time order (time in seconds since epoch, pressure in hPa)
+  void addPressure(double time, double hPa);
+  // sets loc.baroalt if pressure is available at loc.time and, once the offset has been initialized from GPS,
+  //  replaces loc.alt w/ fused altitude and loc.alterr w/ its std dev; returns true if alt was replaced
+  bool update(Location& loc);
+  void reset() { *this = BaroAltFilter(); }
+  static double pressureToHeight(double hPa) { return 44330*(1 - std::pow(hPa/1013.25, 1/5.255)); }
+
+  // parameters
+  double gpsInterval = 30;  // seconds; GPS altitude errors are treated as independent over this time
+  double weatherVar = 0.006;  // m^2/s; offset random walk (~8 m / 3 h)
+  double minGpsErr = 10;  // meters; min std dev for GPS altitude
+  double gpsErrScale = 2;  // GPS altitude std dev = gpsErrScale*alterr
+  double maxBaroAge = 10;  // seconds; max time between pressure sample and location
+  double maxVertSpeed = 15;  // m/s; faster changes of pressure are treated as jumps (doors, ventilation)
+  double maxRejectTime = 120;  // seconds; GPS outliers are accepted (w/ inflated variance) after this time
+  double outputStep = 0.5;  // meters
+
+  double offset = 0, offsetVar = -1;  // offsetVar < 0 until initialized from GPS
+  double outOffset = NAN;  // offset applied to output
+
+private:
+  struct Sample { double time, height; };
+  std::deque<Sample> samples;
+  double jumpCorr = 0;  // sum of removed pressure jumps
+  double prevTime = 0, gpsTime = 0;  // time of last update() and of last accepted GPS location
+  double heightAt(double t) const;
+};
+
 namespace pugi { class xml_node; }
-void saveWaypoint(pugi::xml_node trkpt, const Waypoint& wpt, bool savespd = false, bool savedist = false);
+// baroOffset: if not NULL, offset between alt and baroalt last written (NaN if none), updated by saveWaypoint;
+//  offset is only written when changed (as <sl:baro off=""/>), so state must be kept for consecutive points
+void saveWaypoint(pugi::xml_node trkpt, const Waypoint& wpt, bool savespd = false, bool savedist = false,
+    double* baroOffset = NULL);
 bool loadGPX(GpxFile* track, const char* gpxSrc = NULL);
 bool saveGPX(GpxFile* track, const char* filename = NULL);
 std::vector<Waypoint> decodePolylineStr(const std::string& encoded, double precision = 1E6);

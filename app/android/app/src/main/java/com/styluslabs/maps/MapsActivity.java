@@ -79,6 +79,8 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
   //private Sensor mAccelSensor;
   //private Sensor mMagSensor;
   private Sensor mOrientSensor;
+  private Sensor mPressureSensor;
+  private boolean baroEnabled = false;  // set by native code (config tracks.baro_altitude)
   private HttpHandler httpHandler;
   private final Map<Long, Object> httpRequestHandles = Collections.synchronizedMap(new HashMap<Long, Object>());
   private float mDeclination = 0;
@@ -89,6 +91,9 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
   public static final int PERM_REQ_LOCATION = 1;
   public static final int PERM_REQ_NOTIFICATIONS = 2;
   public static final int PERM_REQ_MEDIA = 3;
+  // MapsApp::setServiceState() state flags
+  public static final int SERVICE_RECORD = 1, SERVICE_BARO = 2;
+  private int pendingServiceState = SERVICE_RECORD;  // state to start after notification permission is granted
 
   @Override
   protected void onCreate(Bundle icicle)
@@ -117,6 +122,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     //mAccelSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
     //mMagSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
     mOrientSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+    mPressureSensor = mSensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE);
 
     if(!canGetLocation()) {
       requestPermissions(//this,  //ActivityCompat
@@ -192,7 +198,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
       break;
     case PERM_REQ_NOTIFICATIONS:
       if(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
-        setServiceState(1, 0.1f, 0);
+        setServiceState(pendingServiceState, 0.1f, 0);
       break;
     case PERM_REQ_MEDIA:
       if(grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
@@ -293,6 +299,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     //mSensorManager.registerListener(this, mAccelSensor, SensorManager.SENSOR_DELAY_UI);
     //mSensorManager.registerListener(this, mMagSensor, SensorManager.SENSOR_DELAY_UI);
     mSensorManager.registerListener(this, mOrientSensor, SensorManager.SENSOR_DELAY_UI);
+    registerPressureSensor();
 
     PowerManager pm = (PowerManager)getSystemService(Context.POWER_SERVICE);
     MapsLib.onLowPower(pm.isPowerSaveMode() ? 1 : 0);
@@ -317,12 +324,27 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
     mSensorManager.unregisterListener(this);
   }
 
-  public void setSensorsEnabled(boolean enabled)
+  // barometer for altitude (see MapsService for use while recording in background)
+  private void registerPressureSensor()
+  {
+    if(baroEnabled && mPressureSensor != null)
+      mSensorManager.registerListener(this, mPressureSensor, 1000000, 2000000);  // 1 Hz, max latency 2 s
+  }
+
+  // sensors: MapsApp::SENSOR_* flags (0 to disable)
+  public void setSensorsEnabled(int sensors)
   {
     runOnUiThread(new Runnable() { @Override public void run() {
+      boolean enabled = sensors != 0;
+      boolean baro = (sensors & 2) != 0;  // SENSOR_BARO
       if(sensorsEnabled && !enabled)
         stopSensors();
-      else if(!sensorsEnabled && enabled)
+      else if(sensorsEnabled && baro != baroEnabled) {
+        if(baro) { baroEnabled = true;  registerPressureSensor(); }
+        else if(mPressureSensor != null) { mSensorManager.unregisterListener(MapsActivity.this, mPressureSensor); }
+      }
+      baroEnabled = baro;
+      if(!sensorsEnabled && enabled)
         startSensors();
       sensorsEnabled = enabled;
      } });
@@ -378,6 +400,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
           showNotificationRationale();
         else
           requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERM_REQ_NOTIFICATIONS);
+        pendingServiceState = state;
         return;  // cannot start service w/o notification permission (?)
       }
       PowerManager pm = (PowerManager)getSystemService(Context.POWER_SERVICE);
@@ -388,6 +411,7 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
         Intent intent = new Intent(getApplicationContext(), MapsService.class).setAction(MapsService.START_RECORDING);
         intent.putExtra(MapsService.EXTRA_INTERVAL, intervalSec);
         intent.putExtra(MapsService.EXTRA_DISTANCE, minDist);
+        intent.putExtra(MapsService.EXTRA_STATE, state);
         if(Build.VERSION.SDK_INT >= 26)
           startForegroundService(intent);
         else
@@ -493,6 +517,10 @@ public class MapsActivity extends Activity implements GpsStatus.Listener, Locati
   public void onSensorChanged(SensorEvent event)
   {
     // refs: github.com/barbeau/gpstest
+    if(event.sensor.getType() == Sensor.TYPE_PRESSURE) {
+      MapsLib.updatePressure(MapsService.eventTime(event), event.values[0]);
+      return;
+    }
     if(event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
       float rotmat[] = new float[9];  //or 16
       float orient[] = new float[3];

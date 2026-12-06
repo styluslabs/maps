@@ -76,6 +76,7 @@ void MapsTracks::updateLocation(const Location& loc)
   if(!recordGPXStrm) {
     recordGPXStrm = std::make_unique<FileStream>(recordedTrack.filename.c_str(), "rb+");
     // don't bother truncating since single <trkpt> node is over 30 bytes
+    recordBaroOffset = INFINITY;  // so first point written has baro offset (or "nan")
     if(!recordGPXStrm->is_open()) {
       LOGE("Error opening stream for %s", recordedTrack.filename.c_str());
       assert(0);  // file not created yet?
@@ -100,10 +101,29 @@ void MapsTracks::updateLocation(const Location& loc)
   PugiXMLWriter writer(*recordGPXStrm);
   pugi::xml_document xmldoc;
   pugi::xml_node trkpt = xmldoc.append_child("trkpt");
-  saveWaypoint(trkpt, locs.back(), recordedTrack.hasSpeed);
+  saveWaypoint(trkpt, locs.back(), recordedTrack.hasSpeed, false, &recordBaroOffset);
   trkpt.print(writer, "  ", pugi::format_default | pugi::format_no_declaration);
   // Android kills w/ SIGKILL, so stdio buffer would be lost; once written, data survives process death
   recordGPXStrm->flush();
+}
+
+void MapsTracks::updatePressure(double time, double hPa)
+{
+  if(!useBaro) return;
+  baroFilter.addPressure(time, hPa);  // duplicates (activity and service while recording) are ignored
+}
+
+int MapsTracks::serviceState() const
+{
+  return MapsApp::SERVICE_RECORD | (useBaro ? MapsApp::SERVICE_BARO : 0);
+}
+
+Location MapsTracks::fuseLocation(const Location& loc)
+{
+  Location res(loc);
+  if(useBaro)
+    baroFilter.update(res);
+  return res;
 }
 
 bool MapsTracks::saveTrack(GpxFile* track)
@@ -796,7 +816,7 @@ void MapsTracks::startRecording()
 {
   recordTrack = true;
   recordStats = TrackStats(true, false, speedInvTau, vertSpeedWindow);
-  app->setServiceState(true, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
+  app->setServiceState(serviceState(), gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
   std::string timestr = ftimestr("%FT%H.%M.%S");
   FSPath gpxPath(app->baseDir, "tracks/" + timestr + ".gpx");
   recordedTrack = GpxFile(timestr, "Recording", gpxPath.path);
@@ -1057,7 +1077,7 @@ void MapsTracks::createTrackPanel()
     if(recordTrack)
       plotView->setEditMode(false);  // hide track editing controls
     recordStats = TrackStats(true, recordedTrack.hasSpeed, speedInvTau, vertSpeedWindow);  // track may be edited while paused
-    app->setServiceState(recordTrack, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
+    app->setServiceState(recordTrack ? serviceState() : 0, gpsSamplePeriod, 0);  //minTrackTime*1.1, minTrackDist*1.1);
     updateNotification();  // in case app was restarted w/ recording paused
   };
 
@@ -1234,6 +1254,7 @@ Button* MapsTracks::createPanel()
   minTrackDist = app->config["tracks"]["min_distance"].as<double>(0.5);
   minTrackTime = app->config["tracks"]["min_time"].as<double>(5);
   gpsSamplePeriod = app->config["tracks"]["sample_period"].as<float>(1.0f);
+  useBaro = app->config["tracks"]["baro_altitude"].as<bool>(true);
 
   createTrackListPanel();
   createTrackPanel();

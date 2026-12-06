@@ -8,9 +8,14 @@ import android.app.Service;
 import android.content.ComponentCallbacks2;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import android.location.Location;
@@ -27,11 +32,13 @@ public class MapsService extends Service implements LocationListener
   public static final String STOP_RECORDING = "STOP";
   public static final String EXTRA_INTERVAL = "EXTRA_INTERVAL";
   public static final String EXTRA_DISTANCE = "EXTRA_DISTANCE";
+  public static final String EXTRA_STATE = "EXTRA_STATE";  // MapsActivity.SERVICE_* flags
 
   public static final int NOTIFICATION_ID = 1;
   public static final String CHANNEL_ID = "MapsService_channel";
   //private boolean isRecording = false;
   private LocationManager locationManager;
+  private SensorManager sensorManager;
   // notification content set from native code (possibly before service is started)
   private static MapsService instance = null;
   private static String notifyText = null;
@@ -64,6 +71,45 @@ public class MapsService extends Service implements LocationListener
     MapsActivity.updateLocation(loc, true);
   }
 
+  // sensor event time in seconds since epoch; event.timestamp uses elapsedRealtimeNanos() time base; events may
+  //  be delivered late (batching)
+  public static double eventTime(SensorEvent event)
+  {
+    return (System.currentTimeMillis() + (event.timestamp - SystemClock.elapsedRealtimeNanos())/1.0E6)/1000.0;
+  }
+
+  // barometer (altitude) for track recording in background (MapsActivity reads barometer while in foreground)
+  private final SensorEventListener sensorListener = new SensorEventListener() {
+    @Override
+    public void onSensorChanged(SensorEvent event)
+    {
+      if(event.sensor.getType() == Sensor.TYPE_PRESSURE)
+        MapsLib.updatePressure(eventTime(event), event.values[0]);
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+  };
+
+  private void startSensors(int state)
+  {
+    stopSensors();
+    if(sensorManager == null)
+      sensorManager = (SensorManager)getSystemService(SENSOR_SERVICE);
+    Sensor pressure = (state & MapsActivity.SERVICE_BARO) != 0 ?
+        sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE) : null;
+    // 1 Hz, max report latency 2 s: GPS wakes CPU every second anyway while recording; latency allows sensor hub
+    //  to keep samples while CPU sleeps (if it has a FIFO)
+    if(pressure != null)
+      sensorManager.registerListener(sensorListener, pressure, 1000000, 2000000);
+  }
+
+  private void stopSensors()
+  {
+    if(sensorManager != null)
+      sensorManager.unregisterListener(sensorListener);
+  }
+
   @Override
   public void onLowMemory() {
     MapsLib.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE);  // equivalent per Android docs
@@ -81,9 +127,11 @@ public class MapsService extends Service implements LocationListener
         prepareNotification();  // this calls startForeground()
       }
       startLocationUpdates(intent.getFloatExtra(EXTRA_INTERVAL, 0), intent.getFloatExtra(EXTRA_DISTANCE, 0));
+      startSensors(intent.getIntExtra(EXTRA_STATE, MapsActivity.SERVICE_RECORD));
     }
     else {  // STOP_RECORDING or null intent
       synchronized(MapsService.class) { instance = null; }
+      stopSensors();
       stopForeground(true);
       stopSelf();  //stopSelfResult(startId);
     }
@@ -131,6 +179,7 @@ public class MapsService extends Service implements LocationListener
   public void onDestroy()
   {
     synchronized(MapsService.class) { if(instance == this) instance = null; }
+    stopSensors();
     super.onDestroy();
   }
 

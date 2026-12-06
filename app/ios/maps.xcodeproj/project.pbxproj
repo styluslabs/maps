@@ -366,6 +366,7 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Access is needed to show your current location and for track recording.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Background location access is required for track recording.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Access is needed to show your current location on the map";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Motion data (barometer) is used for accurate altitude.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Access is needed to import geotagged photos";
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchView;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
@@ -406,6 +407,7 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Access is needed to show your current location and for track recording.";
 				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Background location access is required for track recording.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Access is needed to show your current location on the map";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Motion data (barometer) is used for accurate altitude.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Access is needed to import geotagged photos";
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchView;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";

@@ -207,7 +207,12 @@ public:
   static void pickFolderDialog(FilePathFn_t callback, bool readonly = true);
   static void saveFileDialog(std::vector<FileDialogFilter_t> filters, std::string name, FilePathFn_t callback);
   static void notifyStatusBarBG(bool isLight);
-  static void setSensorsEnabled(bool enabled);
+  // sensors: 0 to disable, else SENSOR_LOCATION (GPS, orientation) | SENSOR_BARO
+  enum { SENSOR_LOCATION = 1, SENSOR_BARO = 2 };
+  static void setSensorsEnabled(int sensors);
+  int sensorFlags() const;
+  // state: 0 to stop, else SERVICE_RECORD | sensors to use while recording (SERVICE_BARO)
+  enum { SERVICE_RECORD = 1, SERVICE_BARO = 2 };
   static void setServiceState(int state, float intervalSec = 0, float minDist = 0);
   // text and chronometer start time (ms since epoch) for track recording notification (Android only)
   static void updateServiceNotification(const char* text, int64_t startMs);

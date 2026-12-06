@@ -127,8 +127,13 @@ bool loadGPX(GpxFile* track, const char* gpxSrc)
     while(trkseg) {
       //std::vector<LngLat> track;
       pugi::xml_node trkpt = trkseg.child("trkpt");
+      double baroOffset = NAN;  // only written when changed, see saveWaypoint()
       while(trkpt) {
         Waypoint pt1 = loadWaypoint(trkpt);
+        pugi::xml_node slbaro = trkpt.child("extensions").child("sl:baro");
+        if(slbaro)
+          baroOffset = slbaro.attribute("off").as_double(NAN);
+        pt1.loc.baroalt = pt1.loc.alt - baroOffset;  // NaN if no offset
         //if(!track->tracks.back().pts.empty()) {
         //  auto& pt0 = track->tracks.back().pts.back();
         //  pt1.dist = pt0.dist + 1000*lngLatDist(pt1.lngLat(), pt0.lngLat());
@@ -164,7 +169,7 @@ static std::string saveGpxTime(double time)
   return std::string(timebuf);
 }
 
-void saveWaypoint(pugi::xml_node trkpt, const Waypoint& wpt, bool savespd, bool savedist)
+void saveWaypoint(pugi::xml_node trkpt, const Waypoint& wpt, bool savespd, bool savedist, double* baroOffset)
 {
   trkpt.append_attribute("lat").set_value(fstring("%.7f", wpt.loc.lat).c_str());
   trkpt.append_attribute("lon").set_value(fstring("%.7f", wpt.loc.lng).c_str());
@@ -183,8 +188,16 @@ void saveWaypoint(pugi::xml_node trkpt, const Waypoint& wpt, bool savespd, bool 
     trkpt.append_child("sym").append_child(pugi::node_pcdata).set_value(wpt.sym.c_str());
 
   savedist = savedist && wpt.dist > 0;
-  if(!wpt.routed || !wpt.props.empty() || savedist) {
+  // baroalt = ele - offset w/ error <= 0.1 m (rounding of ele and offset)
+  double baroOff = std::round(10*(wpt.loc.alt - wpt.loc.baroalt))/10;
+  bool savebaro = baroOffset && !(baroOff == *baroOffset || (std::isnan(baroOff) && std::isnan(*baroOffset)));
+  if(!wpt.routed || !wpt.props.empty() || savedist || savebaro) {
     pugi::xml_node extnode = trkpt.append_child("extensions");
+    if(savebaro) {
+      extnode.append_child("sl:baro").append_attribute("off").set_value(
+          std::isnan(baroOff) ? "nan" : fstring("%.1f", baroOff).c_str());
+      *baroOffset = baroOff;
+    }
     if(!wpt.routed || savedist) {
       pugi::xml_node rtenote = extnode.append_child("sl:route");
       if(!wpt.routed) { rtenote.append_attribute("routed").set_value(wpt.routed); }
@@ -231,8 +244,9 @@ bool saveGPX(GpxFile* track, const char* filename)
     trk.append_child("name").append_child(pugi::node_pcdata).set_value(t.title.c_str());
     trk.append_child("desc").append_child(pugi::node_pcdata).set_value(t.desc.c_str());
     pugi::xml_node seg = trk.append_child("trkseg");
+    double baroOffset = NAN;
     for(const Waypoint& wpt : t.pts)
-      saveWaypoint(seg.append_child("trkpt"), wpt, track->hasSpeed);
+      saveWaypoint(seg.append_child("trkpt"), wpt, track->hasSpeed, false, &baroOffset);
   }
   return doc.save_file(filename ? filename : track->filename.c_str(), "  ");
 }
@@ -269,6 +283,22 @@ std::vector<Waypoint> decodePolylineStr(const std::string& encoded, double preci
   return shape;
 }
 
+// vertical change from b to a: barometric height if both points have it, since changes in alt then include
+//  corrections of the barometric level (offset) from GPS
+static double vertDiff(const Location& a, const Location& b)
+{
+  return std::isnan(a.baroalt) || std::isnan(b.baroalt) ? a.alt - b.alt : a.baroalt - b.baroalt;
+}
+
+// threshold for vertical steps from b to a
+static double vertErr(const Location& a, const Location& b)
+{
+  if(!std::isnan(a.baroalt) && !std::isnan(b.baroalt))
+    return TrackStats::baroVertErr;
+  double verterr = a.alterr + b.alterr;
+  return verterr > 0 ? verterr : 20;
+}
+
 // this was the loop body of the original single pass calculation in MapsTracks::updateStats()
 void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
 {
@@ -276,8 +306,8 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
   double dt = loc.time - locs[ii-1].loc.time;
   double dist = 1000*lngLatDist(loc.lngLat(), locs[prevDistLoc].lngLat());  //prev.lngLat()
   double disterr = loc.poserr + locs[prevDistLoc].loc.poserr;
-  double vert = loc.alt - locs[prevVertLoc].loc.alt;
-  double verterr = loc.alterr + locs[prevVertLoc].loc.alterr;
+  double vert = vertDiff(loc, locs[prevVertLoc].loc);
+  double verterr = vertErr(loc, locs[prevVertLoc].loc);
 
   // if !hasSpeed, loc.spd is our estimate (set below), so result would depend on previous calculations
   if(hasSpeed && loc.spd > 0.1f)
@@ -305,9 +335,8 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
     loc.spd = estSpeed;
   maxSpeed = std::max(double(loc.spd), maxSpeed);
 
-  if(vertDir != 0 && (loc.alt - locs[extVertLoc].loc.alt)*vertDir > 0)
+  if(vertDir != 0 && vertDiff(loc, locs[extVertLoc].loc)*vertDir > 0)
     extVertLoc = ii;
-  verterr = verterr > 0 ? verterr : 20;
   if(std::abs(vert) > verterr) {
     if(vert*vertDir < 0) {
       // direction reversed: count rest of run up to its extreme and measure new step from the extreme, so that
@@ -328,18 +357,17 @@ void TrackStats::addPoint(std::vector<Waypoint>& locs, size_t ii, bool islast)
 void TrackStats::addVertStep(const std::vector<Waypoint>& locs, size_t from, size_t to, bool partial)
 {
   const Location& loc = locs[to].loc;
-  double vert = loc.alt - locs[from].loc.alt;
+  double vert = vertDiff(loc, locs[from].loc);
   double vertdt = 0;
   if(partial)
     vertdt = runVert != 0 ? vert*runTime/runVert : 0;
   else {
-    double verterr = loc.alterr + locs[from].loc.alterr;
-    verterr = verterr > 0 ? verterr : 20;
+    double verterr = vertErr(loc, locs[from].loc);
     // TODO: this only excludes flat section at start of step; flat sections and stops within step are counted, so
     //  ascent/descent speed is ~25% low vs. DEM-based climbing time for some tracks (see ~/maps/testdata)
     for(size_t jj = from; jj < to; ++jj) {
       // idea here is to try to exclude flat sections
-      if(std::abs(loc.alt - locs[jj+1].loc.alt) <= verterr) {
+      if(std::abs(vertDiff(loc, locs[jj+1].loc)) <= verterr) {
         vertdt = loc.time - locs[jj].loc.time;
         break;
       }
@@ -382,6 +410,77 @@ TrackStats TrackStats::update(std::vector<Waypoint>& locs)
     res.recentDescentTime += step.vert < 0 ? f*step.dt : 0;
   }
   return res;
+}
+
+// BaroAltFilter
+
+void BaroAltFilter::addPressure(double time, double hPa)
+{
+  if(!(hPa > 0)) return;
+  double h = pressureToHeight(hPa);
+  if(!samples.empty()) {
+    const Sample& prev = samples.back();
+    if(time <= prev.time) return;
+    double dh = h + jumpCorr - prev.height;
+    if(std::abs(dh) > maxVertSpeed*std::max(1.0, time - prev.time))
+      jumpCorr -= dh;
+  }
+  samples.push_back({time, h + jumpCorr});
+  // 2*maxBaroAge is enough for interpolation at location times, which lag pressure by at most a few seconds
+  while(samples.size() > 2 && samples.front().time < time - 2*maxBaroAge)
+    samples.pop_front();
+}
+
+// barometric height at time t, interpolated, or NaN if no sample within maxBaroAge
+double BaroAltFilter::heightAt(double t) const
+{
+  if(samples.empty()) return NAN;
+  if(t >= samples.back().time)
+    return t - samples.back().time <= maxBaroAge ? samples.back().height : NAN;
+  if(t <= samples.front().time)
+    return samples.front().time - t <= maxBaroAge ? samples.front().height : NAN;
+  size_t ii = 1;
+  while(samples[ii].time < t) ++ii;
+  const Sample& a = samples[ii-1];
+  const Sample& b = samples[ii];
+  return a.height + (b.height - a.height)*(t - a.time)/(b.time - a.time);
+}
+
+bool BaroAltFilter::update(Location& loc)
+{
+  double hb = heightAt(loc.time);
+  if(std::isnan(hb)) return false;
+  loc.baroalt = hb;
+  if(offsetVar >= 0)
+    offsetVar += weatherVar*std::max(0.0, loc.time - prevTime);
+  prevTime = loc.time;
+  // alterr <= 0 if not available (Android: 0, iOS: < 0)
+  if(loc.alterr > 0) {
+    double gpsVar = std::pow(std::max(minGpsErr, gpsErrScale*loc.alterr), 2);
+    double resid = loc.alt - hb - offset;
+    double dt = loc.time - gpsTime;
+    if(offsetVar < 0) {
+      offset = loc.alt - hb;
+      offsetVar = gpsVar;
+      gpsTime = loc.time;
+    }
+    else if(resid*resid > 9*(offsetVar + gpsVar) && dt < maxRejectTime) {}  // outlier
+    else if(dt > 0) {
+      if(dt >= maxRejectTime)  // offset is probably wrong (e.g. pressure jump not detected), so trust GPS more
+        offsetVar = std::max(offsetVar, resid*resid);
+      // location counts as fraction dt/gpsInterval of an independent measurement
+      double k = offsetVar/(offsetVar + gpsVar*gpsInterval/std::min(dt, gpsInterval));
+      offset += k*resid;
+      offsetVar *= (1 - k);
+      gpsTime = loc.time;
+    }
+  }
+  if(offsetVar < 0) return false;
+  if(std::isnan(outOffset) || std::abs(offset - outOffset) >= outputStep)
+    outOffset = offset;
+  loc.alt = hb + outOffset;
+  loc.alterr = std::sqrt(offsetVar);
+  return true;
 }
 
 #ifndef GPXFILE_STANDALONE

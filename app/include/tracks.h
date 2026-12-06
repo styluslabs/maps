@@ -17,6 +17,9 @@ public:
   Button* createPanel();
   void addPlaceActions(Toolbar* tb);
   void updateLocation(const Location& loc);
+  // pressure in hPa; barometer is used whenever location is on, not only recording
+  void updatePressure(double time, double hPa);
+  Location fuseLocation(const Location& loc);  // altitude from barometer (if available)
   void onMapEvent(MapEvent_t event);
   void addRoute(std::vector<Waypoint>&& route);
   // route step at route pt rteptidx; turn = maneuver keyword: start, continue, slight_left, left, sharp_left,
@@ -45,6 +48,7 @@ public:
   double minTrackTime = 5;  // seconds
   float gpsSamplePeriod = 1.0f;  // seconds
   double vertSpeedWindow = 600;  // seconds; ascent/descent speed while recording is over this window
+  bool useBaro = true;  // fused barometric altitude (barometer not used if false)
 
 private:
   void loadTracks(bool archived);
@@ -103,6 +107,9 @@ private:
   Button* recordTrackBtn = NULL;
 
   std::unique_ptr<FileStream> recordGPXStrm;
+  double recordBaroOffset = INFINITY;  // last baro offset written to recordGPXStrm (inf: none written yet)
+  BaroAltFilter baroFilter;
+  int serviceState() const;
   Timer* recordTimer = NULL;
   std::string trackSummary;
   TrackStats recordStats;  // incremental stats for recordedTrack while recording

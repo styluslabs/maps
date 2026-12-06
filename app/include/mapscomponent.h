@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include "tangram.h"
 
 //using namespace Tangram;
@@ -50,6 +51,9 @@ struct Location
   float direrr;  // degrees
   float spd;  // m/s
   float spderr;  // m/s
+  // barometric height (meters, arbitrary level, so only changes matter) or NaN if no barometer; alt is then
+  //  fused altitude (see BaroAltFilter); kept for stats since changes in alt include corrections of the level
+  double baroalt = NAN;
 
   //Location(LngLat r, double _alt = 0, double t = 0) : time(t), lat(r.latitude), lng(r.longitude), alt(_alt) {}
   LngLat lngLat() const { return LngLat(lng, lat); }

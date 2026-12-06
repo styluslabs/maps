@@ -10,6 +10,7 @@
 #include "offlinemaps.h"
 #include "mapsources.h"
 #include "mapsearch.h"
+#include "tracks.h"
 #include "AndroidPlatform.h"
 #include "JniHelpers.h"
 #include "JniThreadBinding.h"
@@ -363,7 +364,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* javaVM, void*)
   setImeTextMID = jniEnv->GetMethodID(cls, "setImeText", "(Ljava/lang/String;II)V");
   shareFileMID = jniEnv->GetMethodID(cls, "shareFile", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
   notifyStatusBarBGMID = jniEnv->GetMethodID(cls, "notifyStatusBarBG", "(Z)V");
-  setSensorsEnabledMID = jniEnv->GetMethodID(cls, "setSensorsEnabled", "(Z)V");
+  setSensorsEnabledMID = jniEnv->GetMethodID(cls, "setSensorsEnabled", "(I)V");
   setServiceStateMID = jniEnv->GetMethodID(cls, "setServiceState", "(IFF)V");
   updateNotificationMID = jniEnv->GetMethodID(cls, "updateNotification", "(Ljava/lang/String;J)V");
   extractAssetsMID = jniEnv->GetMethodID(cls, "extractAssets", "(Ljava/lang/String;)V");
@@ -519,10 +520,10 @@ void MapsApp::notifyStatusBarBG(bool isLight)
   jniEnv->CallVoidMethod(mapsActivityRef, notifyStatusBarBGMID, isLight);
 }
 
-void MapsApp::setSensorsEnabled(bool enabled)
+void MapsApp::setSensorsEnabled(int sensors)
 {
   JniThreadBinding jniEnv(JniHelpers::getJVM());
-  jniEnv->CallVoidMethod(mapsActivityRef, setSensorsEnabledMID, enabled);
+  jniEnv->CallVoidMethod(mapsActivityRef, setSensorsEnabledMID, sensors);
 }
 
 void MapsApp::setServiceState(int state, float intervalSec, float minDist)
@@ -842,6 +843,12 @@ JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat
 JNI_FN(updateOrientation)(JNIEnv* env, jclass, jlong nsec, jfloat azimuth, jfloat pitch, jfloat roll)
 {
   MapsApp::runOnMainThread([=](){ app->updateOrientation(nsec/1.0E9, azimuth*180/M_PI, pitch*180/M_PI, roll*180/M_PI); });
+}
+
+// time in seconds since epoch; pressure in hPa
+JNI_FN(updatePressure)(JNIEnv* env, jclass, jdouble time, jfloat hPa)
+{
+  MapsApp::runOnMainThread([=](){ app->mapsTracks->updatePressure(time, hPa); });
 }
 
 JNI_FN(updateGpsStatus)(JNIEnv* env, jclass, int satsVisible, int satsUsed)
