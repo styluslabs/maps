@@ -4,7 +4,7 @@ TARGET ?= tests.out
 DEBUG ?= 1
 BUILDDIR ?= build/Debug
 
-include make/shared.mk
+include deps/ulib/make/shared.mk
 
 DEFS += LOG_LEVEL=3
 
@@ -15,7 +15,7 @@ include tangram-es/tests/module.mk
 LIBS = -pthread -lOpenGL -lfontconfig -lcurl
 DEFS += TANGRAM_LINUX
 
-include make/unix.mk
+include deps/ulib/make/unix.mk
 
 .DEFAULT_GOAL := run
 

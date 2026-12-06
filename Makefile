@@ -18,7 +18,7 @@ else
   BUILDDIR ?= build/$(BUILDTYPE)
 endif
 
-include make/shared.mk
+include deps/ulib/make/shared.mk
 
 # LOG_LEVEL can be overridden, e.g. make LOG_LEVEL=3 for verbose release build
 ifneq ($(DEBUG),0)
@@ -57,8 +57,8 @@ MODULE_SOURCES += \
   deps/nanovgXC/glad/glad.c \
   deps/nanovgXC/glad/glad_wgl.c
 
-MODULE_INC_PUBLIC = $(STYLUSLABS_DEPS)/nanovgXC
-MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/windows/src $(STYLUSLABS_DEPS) $(CURL_BASE)/include deps/nfd/src/include
+MODULE_INC_PUBLIC = deps/nanovgXC
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/windows/src deps $(CURL_BASE)/include deps/nfd/src/include
 MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
@@ -105,7 +105,7 @@ DISTRES = \
 # installer
 #WXS = windows/InstallWrite.wxs
 
-include make/msvc.mk
+include deps/ulib/make/msvc.mk
 
 else ifneq ($(ANDROID),)
 # ./gww assembleRelease && cp app/build/outputs/apk/release/app-release.apk . && ./resignapk.sh app-release.apk ~/styluslabs.jks && mv signed_app-release.apk ascend.apk
@@ -130,7 +130,7 @@ MODULE_SOURCES += \
   tangram-es/platforms/android/tangram/src/main/cpp/sqlite_fdvfs.c \
   tangram-es/platforms/android/tangram/src/main/cpp/sqlite3ndk.cpp
 
-MODULE_INC_PRIVATE = app/include tangram-es/platforms/android/tangram/src/main/cpp $(STYLUSLABS_DEPS)
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/android/tangram/src/main/cpp deps
 MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
@@ -138,11 +138,11 @@ include $(ADD_MODULE)
 DEFS += TANGRAM_ANDROID
 LIBS = android atomic GLESv3 EGL log z jnigraphics
 
-include make/android.mk
+include deps/ulib/make/android.mk
 
 else ifneq ($(IOS)$(filter Darwin,$(shell uname -s)),)
 # iOS: on macOS, make builds lib (`make lib`) and Xcode (app/ios/maps.xcodeproj) builds the app; on Linux,
-#  `make IOS=1` cross builds the app and `make IOS=1 deploy` installs on USB connected device - see make/ios.mk
+#  `make IOS=1` cross builds the app and `make IOS=1 deploy` installs on USB connected device - see deps/ulib/make/ios.mk
 
 MODULE_BASE := .
 
@@ -156,7 +156,7 @@ MODULE_SOURCES += \
   app/ios/GLViewController.mm \
   app/ios/iosApp.cpp
 
-MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/ios/framework/src $(STYLUSLABS_DEPS)
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/common tangram-es/platforms/ios/framework/src deps
 MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
@@ -179,7 +179,7 @@ XCENT = app/ios/Dev.app.xcent
 FRAMEWORKS = Foundation UIKit CoreGraphics OpenGLES QuartzCore CoreLocation CoreMotion Photos PhotosUI StoreKit
 endif
 
-include make/ios.mk
+include deps/ulib/make/ios.mk
 
 else
 # Linux
@@ -204,14 +204,14 @@ ifneq ($(PACKAGE_BUILD),)
   AUTOMATION = 0
 endif
 ifneq ($(AUTOMATION),0)
-  MODULE_SOURCES += app/src/automation.cpp $(STYLUSLABS_DEPS)/ugui/uidriver.cpp
+  MODULE_SOURCES += app/src/automation.cpp deps/ugui/uidriver.cpp
   # label text in tangram Labels for `labels` dumps (testing/labels)
   DEFS += TANGRAM_LABEL_TEXT
 endif
 PACKAGE_CHECK = if grep -q "UI automation: reading commands" $(TGT); then echo "error: $(TGT) includes UI automation"; exit 1; fi
 
 MODULE_INC_PUBLIC = tangram-es/platforms/linux/src
-MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps/nfd/src/include $(STYLUSLABS_DEPS) $(STYLUSLABS_DEPS)/nanovgXC
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps/nfd/src/include deps deps/nanovgXC
 MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
 
 include $(ADD_MODULE)
@@ -240,7 +240,17 @@ DISTRES = \
   app/linux/setup \
   app/linux/INSTALL
 
-include make/unix.mk
+# release package: run tests, then build real_tgz in chroot (old glibc for compatibility)
+.PHONY: tgz
+tgz:
+	make -f tests.mk DEBUG=1
+	sudo mount --bind $${HOME}/styluslabs $${HOME}/build-chroot$${HOME}/styluslabs/
+	sudo mount --rbind $${HOME}/maps $${HOME}/build-chroot$${HOME}/maps/  # rbind: incl. linkfs mount of deps/
+	sudo chroot --userspec=$${USER}:$${USER} $${HOME}/build-chroot/ /bin/bash -c "cd $${HOME}/maps/explore && make DEBUG=0 BUILDDIR=build/LinuxRel real_tgz"
+	sudo umount -R $${HOME}/build-chroot$${HOME}/maps
+	sudo umount $${HOME}/build-chroot$${HOME}/styluslabs
+
+include deps/ulib/make/unix.mk
 
 endif
 
