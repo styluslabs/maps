@@ -473,8 +473,8 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
     deleteBookmark(listid, rowid);
     bkmkPanelDirty = true;
     listsDirty = archiveDirty = true;  // list is dirty too since it shows number of bookmarks
-    app->gui->deleteWidget(section);
     Widget* container = app->infoContent->selectFirst(".bkmk-section");
+    app->gui->deleteWidget(section);  // deletes this fn (removeBtn is in section), so no captures used after this
     if(container->selectFirst(".bkmk-content")->isEmpty())
       container->setVisible(false);
   };

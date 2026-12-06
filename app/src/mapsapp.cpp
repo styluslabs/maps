@@ -1407,9 +1407,11 @@ Button* MapsApp::addUndeleteItem(const std::string& title, const SvgNode* icon, 
   Button* item = undeleteMenu->addItem(title.c_str(), icon, {});
   item->onClicked = [=](){
     callback();
-    gui->deleteWidget(item);
-    if(menuitems->children().empty())
-      undeleteMenu->parent()->setVisible(false);
+    auto* items = menuitems;
+    Widget* menuParent = undeleteMenu->parent();
+    gui->deleteWidget(item);  // deletes this fn, so no captures used after this
+    if(items->children().empty())
+      menuParent->setVisible(false);
   };
   undeleteMenu->parent()->setVisible(true);
   return item;
