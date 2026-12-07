@@ -215,7 +215,7 @@ void MapsSources::promptDownload(const std::vector<std::string>& keys)
         std::string dlurl = src["download_url"].Scalar();
         MapsApp::messageBox("Download tiles",
             fstring("No map tiles downloaded yet for source %s.", src["title"].Scalar().c_str()), {"Get Tiles", "Cancel"},
-            [=](std::string res){ if(res != "Cancel") { MapsApp::openURL(dlurl.c_str()); } });
+            [=](std::string res){ if(res != "Cancel") { platformOpenURL(dlurl.c_str()); } });
       }
     }
   }
@@ -518,7 +518,7 @@ void MapsSources::onMapEvent(MapEvent_t event)
   if(!legendsLoaded && app->map->getScene()->isReady()) {
     legendsLoaded = true;
     // adjust status bar color on mobile
-    app->notifyStatusBarBG(!app->sceneConfig()["application"]["dark_base_map"].as<bool>(false));
+    platformSetStatusBarStyle(app->sceneConfig()["application"]["dark_base_map"].as<bool>(false));
     // load legend widgets
     app->gui->deleteContents(legendMenu->selectFirst(".child-container"));
     app->gui->deleteContents(ui->legendContainer);

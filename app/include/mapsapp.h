@@ -52,6 +52,19 @@ public:
   // build SQLite URI for local file path (escapes special chars, handles Windows paths); result is safe to
   //  use inside single-quoted SQL string literal
   static std::string sqliteFileURI(std::string path, const char* params = "mode=ro");
+  // file w/ local file system path (desktop file dialogs, dropped files)
+  static std::unique_ptr<PlatformFile> fromPath(const std::string& path);
+};
+
+// file w/ local file system path
+class PathFile : public PlatformFile
+{
+public:
+  std::string mPath;
+  PathFile(std::string _path) : mPath(_path) {}
+  std::string fsPath() const override { return mPath; }
+  std::string sqliteURI() const override { return sqliteFileURI(mPath); }
+  std::vector<char> readAll() const override;
 };
 
 class MapsApp
@@ -142,7 +155,6 @@ public:
   std::unique_ptr<PluginManager> pluginManager;
 
   void createGUI(SDL_Window* sdlWin);
-  void dumpTileContents(float x, float y);
   bool drawFrame(int fbWidth, int fbHeight);
   void setDpi(float dpi);
   // actions (from GUI)
@@ -152,12 +164,15 @@ public:
   void setMetricUnits(bool metric);
   void showPlaceBorder(const std::string& osmId, bool persist);
   void debugSetLocation();
-  void addDebugMenus(Menu* overflowMenu);
+  void dumpJSStats(bool print = true);
   void clearPickResult();
+  void saveConfig();
 
-  static bool openURL(const char* url);
   static SvgNode* uiIcon(const char* id);
   static void runOnMainThread(std::function<void()> fn);
+  // for platform callbacks (other threads, or UIKit/COM callbacks inside platformProcessEvents()): run fn on app
+  //  thread after current events are processed; before MapsApp exists, fn is queued to run w/ first frame
+  static void queueFromPlatform(std::function<void()> fn);
   static void messageBox(std::string title, std::string message,
       std::vector<std::string> buttons = {"OK"}, std::function<void(std::string)> callback = {});
   typedef std::function<void(std::unique_ptr<PlatformFile>)> PlatformFileFn_t;
@@ -165,8 +180,9 @@ public:
   static void openFileDialog(std::vector<FileDialogFilter_t> filters, PlatformFileFn_t callback);
   typedef std::function<void(const char*)> FilePathFn_t;
   static void pickFolderDialog(FilePathFn_t callback, bool readonly = true);
+  // mobile: callback writes file to temp folder, which is then shared/exported w/ exportFile()
   static void saveFileDialog(std::vector<FileDialogFilter_t> filters, std::string name, FilePathFn_t callback);
-  static void notifyStatusBarBG(bool isLight);
+  static void exportFile(const char* path, const char* mimeType, const char* title);  // Android, iOS
   // sensors: 0 to disable, else SENSOR_LOCATION (GPS, orientation) | SENSOR_BARO
   enum { SENSOR_LOCATION = 1, SENSOR_BARO = 2 };
   static void setSensorsEnabled(int sensors);
@@ -176,7 +192,6 @@ public:
   static void setServiceState(int state, float intervalSec = 0, float minDist = 0);
   // text and chronometer start time (ms since epoch) for track recording notification (Android only)
   static void updateServiceNotification(const char* text, int64_t startMs);
-  static void getSafeAreaInsets(float* top, float* bottom);
   static void extractAssets(const char* assetPath);
   static bool loadConfig(const char* assetPath);
   static void sdlEvent(SDL_Event* event);
@@ -203,6 +218,12 @@ public:
   // UI automation hooks, set by automation.cpp (only linked into desktop dev builds); NULL otherwise
   static bool (*startAutomationFn)(const std::string& path);
   static void (*automationPoll)(bool frameDrawn);  // call after each iteration of main loop
+  // test mode (w/ --automation): private test folder (temp folder, deleted on exit, if testDir is empty) w/ links
+  //  to resources is set as base folder; false on error
+  static bool (*initTestDirFn)(const std::string& testDir);
+  // save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap) or
+  //  front buffer (after swap)
+  static bool (*screenshotFn)(const char* path, int x, int y, int w, int h, bool front);
   // automation: frames update map (incl. 3D terrain depth pass) and UI but draw nothing to the screen (no map
   //  render, no blits, no buffer swap), except a frame requested w/ drawNextFrame (e.g. for a screenshot); note
   //  that map selection (picking) is done by map render
@@ -215,7 +236,6 @@ public:
   static std::string versionStr;
 
 private:
-  void saveConfig();
   void sendMapEvent(MapEvent_t event);
   void updateLocMarker();
 
@@ -237,3 +257,12 @@ private:
   NVGLUframebuffer* nvglFB = NULL;
   NVGSWUblitter* nvglBlit = NULL;
 };
+
+// platform specific parts of appMain(), in app/<platform>/ (Linux and Windows: in mapsapp.cpp)
+struct PlatformConfig;
+// before platformInit(): set up base folder and load config; may set window position and GL swap interval in cfg
+bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg);
+// after platformInit(): load GL functions if needed (Windows), create Tangram platform, get display DPI; NULL on error
+Platform* appCreatePlatform(SDL_Window* win, float* dpi);
+void appStarted(MapsApp* app);  // after MapsApp and GUI are created
+void appFrameDone(MapsApp* app, bool frameDrawn);  // after each iteration of main loop

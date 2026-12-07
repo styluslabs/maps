@@ -193,7 +193,8 @@ MODULE_SOURCES += \
   tangram-es/platforms/common/urlClient.cpp \
   tangram-es/platforms/common/linuxSystemFontHelper.cpp \
   deps/nfd/src/nfd_portal.cpp \
-  deps/ugui/platforms/linuxmain.cpp
+  deps/ugui/platforms/linuxmain.cpp \
+  app/linux/linuxapp.cpp
 
 # UI automation (`ascend --automation <path>`, see app/src/automation.cpp): dev builds only (pass AUTOMATION=0
 #  to exclude); never in release packages, and package recipe fails if executable includes it

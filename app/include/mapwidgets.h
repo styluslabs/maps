@@ -166,6 +166,8 @@ Widget* createInlineDialog(std::initializer_list<Widget*> widgets,
     const char* acceptLabel, std::function<void()> onAccept, std::function<void()> onCancel = {});
 void showInlineDialogModal(Widget* dialog);
 void showModalCentered(Window* modal, SvgGui* gui);
+void messageBox(SvgGui* gui, std::string title, std::string message,
+    std::vector<std::string> buttons = {"OK"}, std::function<void(std::string)> callback = {});
 void sendKeyPress(SvgGui* gui, Widget* widget, int sdlkey, int mods = 0);
 Widget* createDatePicker(int year0, int month0, int day0, std::function<void(int year, int month, int day)> onChange);
 Dialog* createMobileDialog(const char* title, const char* acceptTitle, Widget* content = NULL);

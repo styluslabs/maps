@@ -2,6 +2,7 @@
 #include "mapsapp.h"
 #include "debug/textDisplay.h"
 #include "util/mapProjection.h"
+#include "scene/scene.h"
 #include "util.h"
 #include "touchhandler.h"
 #include "bookmarks.h"
@@ -16,10 +17,9 @@
 #include "usvg/svgparser.h"
 #include "mapwidgets.h"
 #include "resources.h"
+#include <fstream>
 #if PLATFORM_IOS
 #include "../ios/iosApp.h"
-#elif PLATFORM_ANDROID
-extern float android_getTopInset();  // in androidApp.cpp
 #endif
 
 static Tooltips tooltipsInst;
@@ -310,7 +310,7 @@ void MapsGui::showPlaceInfo(LngLat pos, const std::string& namestr, const std::s
   Button* shareLocBtn = createActionbutton(MapsApp::uiIcon("share"), "Share");
   std::string geoquery = Url::escapeReservedCharacters(namestr);
   shareLocBtn->onClicked = [=](){
-    MapsApp::openURL(fstring("geo:%.7f,%.7f?q=%s", pos.latitude, pos.longitude, geoquery.c_str()).c_str());
+    platformOpenURL(fstring("geo:%.7f,%.7f?q=%s", pos.latitude, pos.longitude, geoquery.c_str()).c_str());
   };
   Menu* shareLocMenu = createMenu(Menu::VERT, false);
   shareLocMenu->addItem("Copy name", [namestr]() { SDL_SetClipboardText(namestr.c_str()); });
@@ -454,7 +454,7 @@ void MapsGui::addPlaceInfo(const char* icon, const char* title, const char* valu
         // if only one link, make entire row clickable
         Button* b = new Button(anchorNodes.size() > 1 ? a : row->containerNode()->selectFirst(".button-wrapper"));
         b->onClicked = [a](){
-          MapsApp::openURL(a->getStringAttr("href", a->getStringAttr("xlink:href")));
+          platformOpenURL(a->getStringAttr("href", a->getStringAttr("xlink:href")));
         };
       }
       auto textNodes = g->select("text");
@@ -504,7 +504,7 @@ void MapsGui::addPlaceInfo(const char* icon, const char* title, const char* valu
           if(gui->prevFingerPos.x < bbox.left + 50) { app->pickResultStepper(-1); return; }
           if(gui->prevFingerPos.x > bbox.right - 50) { app->pickResultStepper(1); return; }
         }
-        MapsApp::openURL(imgnode->m_linkStr.c_str());
+        platformOpenURL(imgnode->m_linkStr.c_str());
       };
       imgnode->setSize(Rect::wh(getPanelWidth() - 20, 0));
     }
@@ -755,7 +755,18 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
 #endif
   win->addHandler([=](SvgGui* gui, SDL_Event* event) {
     if(event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-      MapsApp::getSafeAreaInsets(&topInset, &bottomInset);
+      // platform gives insets in pixels (0 on desktop)
+      float statusBarH = 0;
+      platformGetSafeAreaInsets(&statusBarH, &bottomInset, NULL, NULL);
+      statusBarH /= MapsApp::gui->paintScale;
+      bottomInset /= MapsApp::gui->paintScale;
+#if PLATFORM_ANDROID
+      // narrow layout: fixed top inset; bottom inset at least 16
+      topInset = 30;
+      bottomInset = std::max(16.f, bottomInset);
+#else
+      topInset = statusBarH;
+#endif
       if(bottomInset > 0) {
         static_cast<SvgRect*>(bottomPadding->node)->setRect(Rect::wh(20, bottomInset));
 #if PLATFORM_ANDROID  // need to test on newer iPhone
@@ -764,12 +775,11 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
       }
 #if PLATFORM_ANDROID
       // wide layout: keep floating toolbar clear of status bar (e.g. unfolded foldable, landscape phone)
-      float statusBarH = android_getTopInset();
       panelLayoutWide->setMargins(statusBarH > 20 ? statusBarH + 4 : 20, 0, 0, 20);
 #elif PLATFORM_IOS
       // wide layout: clear status bar (iPad; iPhone hides it in landscape); fixed left margin clears notch on
       //  either side (left inset isn't updated when rotating 180 deg since size doesn't change)
-      panelLayoutWide->setMargins(topInset > 8 ? topInset + 4 : 12, 0, 0, 50);
+      panelLayoutWide->setMargins(statusBarH > 8 ? statusBarH + 4 : 12, 0, 0, 50);
 #endif
       return true;
     }
@@ -921,7 +931,7 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
   overflowMenu->addSubmenu("Undelete", undeleteMenu);
   undeleteMenu->parent()->setVisible(false);  // hidden when empty
 
-  app->addDebugMenus(overflowMenu);
+  addDebugMenus(overflowMenu);
 
   mainToolbar->addButton(overflowBtn);
 
@@ -1023,6 +1033,83 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
   themeCb->onClicked();
 }
 
+// Tangram and app debug menus (debug builds, or release builds w/ ui.show_debug set)
+void MapsGui::addDebugMenus(Menu* overflowMenu)
+{
+#ifdef NDEBUG
+  if(MapsApp::cfg()["ui"]["show_debug"].as<bool>(false))
+#endif
+  {
+    Menu* debugMenu = createMenu(Menu::HORZ);
+    const char* debugFlags[9] = {"Freeze tiles", "Proxy colors", "Tile bounds", "Label bounds",
+        "Tangram info", "Draw all labels", "Tangram stats", "Selection buffer", "Depth buffer"};
+    for(int ii = 0; ii < 9; ++ii) {
+      Button* debugCb = createCheckBoxMenuItem(debugFlags[ii]);
+      debugCb->onClicked = [=](){
+        debugCb->setChecked(!debugCb->isChecked());
+        setDebugFlag(Tangram::DebugFlags(ii), debugCb->isChecked());
+        //loadSceneFile();  -- most debug flags shouldn't require scene reload
+      };
+      debugMenu->addItem(debugCb);
+    }
+    overflowMenu->addSubmenu("Tangram debug", debugMenu);
+
+    // fake location updates to test track recording
+    auto fakeLocFn = [this](){
+      const Location& currLocation = app->currLocation;
+      double t = mSecSinceEpoch()/1000.0;
+      double lat = currLocation.lat + 0.00005*(0.5 + std::rand()/real(RAND_MAX));
+      double lng = currLocation.lng + 0.00005*(0.5 + std::rand()/real(RAND_MAX));
+      double alt = currLocation.alt + 0.35*(-0.5 + 2*(std::rand()/real(RAND_MAX)));
+      app->updateLocation(Location{t, lat, lng, 10, alt, 10, NAN, 0, NAN, 0});
+      app->updateOrientation(t, app->orientation + 5*std::rand()/real(RAND_MAX), 0, 0);
+    };
+
+    Menu* appDebugMenu = createMenu(Menu::HORZ);
+  #if PLATFORM_DESKTOP
+    Button* simTouchCb = createCheckBoxMenuItem("Simulate touch");
+    simTouchCb->onClicked = [=](){
+      simTouchCb->setChecked(!simTouchCb->isChecked());
+      MapsApp::simulateTouch = simTouchCb->isChecked();
+    };
+    appDebugMenu->addItem(simTouchCb);
+  #endif
+    Button* offlineCb = createCheckBoxMenuItem("Offline");
+    offlineCb->onClicked = [=](){
+      bool offline = !offlineCb->isChecked();
+      offlineCb->setChecked(offline);
+      MapsApp::platform->isOffline = offline;
+      MapsApp::config["force_offline"] = offline;
+    };
+    appDebugMenu->addItem(offlineCb);
+    if(MapsApp::cfg()["force_offline"].as<bool>(false))
+      offlineCb->onClicked();
+
+    Timer* fakeLocTimer = NULL;
+    Button* fakeLocCb = createCheckBoxMenuItem("Simulate motion");
+    fakeLocCb->onClicked = [=]() mutable {
+      fakeLocCb->setChecked(!fakeLocCb->isChecked());
+      if(fakeLocTimer) {
+        MapsApp::gui->removeTimer(fakeLocTimer);
+        fakeLocTimer = NULL;
+      }
+      if(fakeLocCb->isChecked())
+        fakeLocTimer = MapsApp::gui->setTimer(2000, win, [&](){ MapsApp::runOnMainThread(fakeLocFn); return 2000; });
+    };
+    appDebugMenu->addItem(fakeLocCb);
+
+    appDebugMenu->addItem("Dump YAML", [this](){
+      std::string filename = MapsApp::baseDir + "dump_scene.yaml";
+      std::ofstream fout(filename);
+      fout << yamlToStr(app->map->getScene()->config(), 10);
+      LOGW("Scene YAML dumped to %s", filename.c_str());
+    });
+    appDebugMenu->addItem("Print JS stats", [this](){ app->dumpJSStats(); });
+    appDebugMenu->addItem("Set location", [this](){ app->debugSetLocation(); });
+    overflowMenu->addSubmenu("App debug", appDebugMenu);
+  }
+}
+
 void MapsGui::showPanelContainer(bool show)
 {
   if(!panelHistory.empty() && !show)
@@ -1106,8 +1193,8 @@ void MapsGui::maximizePanel(bool maximize)
   panelContainer->node->setAttribute("box-anchor", maximize ? "fill" : "hfill");
   panelSplitter->setEnabled(!maximize);
   bool isLight = MapsApp::cfg()["ui"]["theme"].as<std::string>("") == "light";
-  // top-inset uses panel header color, which is inverted from theme
-  MapsApp::notifyStatusBarBG(maximize ? !isLight : !app->sceneConfig()["application"]["dark_base_map"].as<bool>(false));
+  // top-inset uses panel header color, which is inverted from theme; light status bar content for dark background
+  platformSetStatusBarStyle(maximize ? isLight : app->sceneConfig()["application"]["dark_base_map"].as<bool>(false));
 
   //Widget* minbtn = panelHistory.back()->selectFirst(".minimize-btn");
   //if(minbtn)

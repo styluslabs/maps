@@ -1,7 +1,7 @@
 // Android: MapsApp platform hooks and app-specific JNI (com.styluslabs.maps.MapsLib, MapsActivity); platform layer
 //  is ugui/platforms/androidApp.cpp (com.styluslabs.ugui.MainActivity, which MapsActivity extends) and appMain()
 //  is in mapsapp.cpp
-// - calls from Java (UI thread or other threads) are passed to the app thread w/ platformRunOnAppThread(); app
+// - calls from Java (UI thread or other threads) are passed to the app thread w/ MapsApp::queueFromPlatform(); app
 //  thread keeps running while there is no surface (and after activity is destroyed), e.g. for track recording
 #include <jni.h>
 #include <unistd.h>  // readlink
@@ -19,6 +19,7 @@
 #include "ugui/svggui_platform.h"
 #include "ulib/stringutil.h"
 #include "ulib/fileutil.h"
+#include "sqlite_fdvfs.h"
 
 using Tangram::AndroidPlatform;
 using Tangram::JniHelpers;
@@ -30,14 +31,60 @@ static jobject mapsActivityRef = nullptr;  // weak global ref
 static jmethodID openFileMID = nullptr;
 static jmethodID pickFolderMID = nullptr;
 static jmethodID shareFileMID = nullptr;
-static jmethodID notifyStatusBarBGMID = nullptr;
 static jmethodID setSensorsEnabledMID = nullptr;
 static jmethodID setServiceStateMID = nullptr;
 static jmethodID updateNotificationMID = nullptr;
 static jmethodID extractAssetsMID = nullptr;
 
-// geo: URI received before first frame is drawn; searched for by appMain() after first frame (app thread only)
-std::string androidInitialQuery;
+// geo: URI received before first frame is drawn; searched for after first frame (app thread only)
+static std::string androidInitialQuery;
+
+// appMain() parts; MapsApp::baseDir, config, and MapsApp::platform are set up by MapsLib.init(), which runs
+//  before app thread is started
+bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
+{
+  sqlite3_fdvfs_init("fdvfs", 0, NULL);
+  return true;
+}
+
+Platform* appCreatePlatform(SDL_Window* win, float* dpi)
+{
+  SDL_GetDisplayDPI(0, dpi, NULL, NULL);
+  return MapsApp::platform;
+}
+
+void appStarted(MapsApp* app)
+{
+  if(MapsApp::prevVersion == 0) {
+    MapsApp::messageBox("Choose folder", "To use an external data folder, enable All Files Access for Ascend"
+        " in Android settings, then choose OK to select a folder.", {"OK", "Cancel"},
+        [=](std::string res){
+          if(res != "OK") { return; }
+          MapsApp::pickFolderDialog([app](const char* path){
+            PLATFORM_LOG("Selected data folder: %s\n", path);
+            if(!FSPath(path, ".nomedia").exists("wb")) {
+              MapsApp::messageBox("Error", "Unable to write to selected folder - All Files Access not enabled?", {"OK"});
+              MapsApp::config["prev_version"] = 0;  // try again when reopened
+              return;
+            }
+            MapsApp::config["base_directory"] = path;
+            app->saveConfig();
+            MapsApp::messageBox("Reopen", "Please reopen the application to use new data folder.", {"OK"});
+                //[](std::string){ runApplication = false; });  -- just freezes app w/o exiting
+          });
+        });
+  }
+}
+
+void appFrameDone(MapsApp* app, bool frameDrawn)
+{
+  // app not fully initialized until after first frame
+  if(frameDrawn && !androidInitialQuery.empty()) {
+    app->mapsSearch->doSearch(androidInitialQuery);
+    androidInitialQuery.clear();
+  }
+}
+
 
 // open file dialog
 static MapsApp::PlatformFileFn_t openFileCallback;
@@ -58,30 +105,17 @@ void MapsApp::pickFolderDialog(FilePathFn_t callback, bool readonly)
   jniEnv->CallVoidMethod(mapsActivityRef, pickFolderMID, readonly);
 }
 
-void MapsApp::saveFileDialog(std::vector<FileDialogFilter_t> filters, std::string name, FilePathFn_t callback)
+// saveFileDialog() (mapsapp.cpp) writes file to temp folder
+void MapsApp::exportFile(const char* path, const char* mimeType, const char* title)
 {
-  if(filters.empty()) return;
-  FSPath filePath(MapsApp::baseDir, "temp/" + name + "." + filters.front().spec);
-  createPath(filePath.parentPath());
-  callback(filePath.c_str());
-  if(!filePath.exists()) return;
-
   JniThreadBinding jniEnv(JniHelpers::getJVM());
-  jstring jname = jniEnv->NewStringUTF(name.c_str());
-  jstring jmimetype = jniEnv->NewStringUTF(filters.front().name);
-  jstring jfilename = jniEnv->NewStringUTF(filePath.c_str());
+  jstring jname = jniEnv->NewStringUTF(title);
+  jstring jmimetype = jniEnv->NewStringUTF(mimeType);
+  jstring jfilename = jniEnv->NewStringUTF(path);
   jniEnv->CallVoidMethod(mapsActivityRef, shareFileMID, jfilename, jmimetype, jname);
   jniEnv->DeleteLocalRef(jname);
   jniEnv->DeleteLocalRef(jmimetype);
   jniEnv->DeleteLocalRef(jfilename);
-}
-
-bool MapsApp::openURL(const char* url) { return platformOpenURL(url); }
-
-void MapsApp::notifyStatusBarBG(bool isLight)
-{
-  JniThreadBinding jniEnv(JniHelpers::getJVM());
-  jniEnv->CallVoidMethod(mapsActivityRef, notifyStatusBarBGMID, isLight);
 }
 
 void MapsApp::setSensorsEnabled(int sensors)
@@ -104,28 +138,12 @@ void MapsApp::updateServiceNotification(const char* text, int64_t startMs)
   jniEnv->DeleteLocalRef(jtext);
 }
 
-void MapsApp::getSafeAreaInsets(float *top, float *bottom)
-{
-  int insetBottom = 0;
-  android_getSafeAreaInsets(NULL, &insetBottom);
-  if(top) { *top = 30; }
-  if(bottom) { *bottom = std::max(16.0, insetBottom/gui->paintScale); }
-}
-
 void MapsApp::extractAssets(const char* assetPath)
 {
   JniThreadBinding jniEnv(JniHelpers::getJVM());
   jstring jassetPath = jniEnv->NewStringUTF(assetPath);
   jniEnv->CallVoidMethod(mapsActivityRef, extractAssetsMID, jassetPath);
   jniEnv->DeleteLocalRef(jassetPath);
-}
-
-// actual status bar (or cutout) height; getSafeAreaInsets() top value is fixed for narrow layout
-float android_getTopInset()
-{
-  int insetTop = 0;
-  android_getSafeAreaInsets(&insetTop, NULL);
-  return insetTop/MapsApp::gui->paintScale;
 }
 
 // calls from Java
@@ -156,7 +174,6 @@ JNI_FN(init)(JNIEnv* env, jclass, jobject mapsActivity, jobject assetManager, js
   openFileMID = env->GetMethodID(cls, "openFile", "()V");
   pickFolderMID = env->GetMethodID(cls, "pickFolder", "(Z)V");
   shareFileMID = env->GetMethodID(cls, "shareFile", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
-  notifyStatusBarBGMID = env->GetMethodID(cls, "notifyStatusBarBG", "(Z)V");
   setSensorsEnabledMID = env->GetMethodID(cls, "setSensorsEnabled", "(I)V");
   setServiceStateMID = env->GetMethodID(cls, "setServiceState", "(IFF)V");
   updateNotificationMID = env->GetMethodID(cls, "updateNotification", "(Ljava/lang/String;J)V");
@@ -168,27 +185,20 @@ JNI_FN(init)(JNIEnv* env, jclass, jobject mapsActivity, jobject assetManager, js
   MapsApp::platform = new AndroidPlatform(env, mapsActivity, assetManager);
 }
 
-// run fn on app thread; before MapsApp is created (e.g. for calls from onCreate/onResume while platformInit()
-//  waits for surface), queue it to run with first frame, as before
-static void runOnApp(std::function<void()> fn)
-{
-  platformRunOnAppThread([fn=std::move(fn)]() mutable {
-    if(MapsApp::inst) { fn(); }
-    else { MapsApp::taskQueue.push_back(std::move(fn)); }
-  });
-}
+// calls before MapsApp is created (e.g. from onCreate/onResume while platformInit() waits for surface) are queued
+//  by MapsApp::queueFromPlatform() to run with first frame
 
 JNI_FN(onTrimMemory)(JNIEnv* env, jclass, jint level)
 {
   // ComponentCallbacks2: TRIM_MEMORY_UI_HIDDEN = 20, TRIM_MEMORY_BACKGROUND = 40, TRIM_MEMORY_COMPLETE = 80
   //  (onLowMemory()); RUNNING_* levels < 20 are deprecated and not sent since API 34
   if(level < 20) { return; }
-  runOnApp([=](){ MapsApp::inst->onLowMemory(level >= 80); });
+  MapsApp::queueFromPlatform([=](){ MapsApp::inst->onLowMemory(level >= 80); });
 }
 
 JNI_FN(onLowPower)(JNIEnv* env, jclass, jint state)
 {
-  runOnApp([=](){ MapsApp::inst->onLowPower(state); });
+  MapsApp::queueFromPlatform([=](){ MapsApp::inst->onLowPower(state); });
 }
 
 JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstring err)
@@ -199,7 +209,7 @@ JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstrin
 JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat, double lng, float poserr,
     double alt, float alterr, float dir, float direrr, float spd, float spderr)
 {
-  runOnApp([=](){
+  MapsApp::queueFromPlatform([=](){
     MapsApp* app = MapsApp::inst;
     // provider: 1 = gps, 2 = fused; x -1 if no GPS fix; if we have GPS fix, discard either fused or GPS locs
     if(app->cfg()["use_fused_location"].as<bool>(false) ? provider == 1 : provider == 2) { return; }
@@ -209,7 +219,7 @@ JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat
 
 JNI_FN(updateOrientation)(JNIEnv* env, jclass, jlong nsec, jfloat azimuth, jfloat pitch, jfloat roll)
 {
-  runOnApp([=](){
+  MapsApp::queueFromPlatform([=](){
     MapsApp::inst->updateOrientation(nsec/1.0E9, azimuth*180/M_PI, pitch*180/M_PI, roll*180/M_PI);
   });
 }
@@ -217,17 +227,17 @@ JNI_FN(updateOrientation)(JNIEnv* env, jclass, jlong nsec, jfloat azimuth, jfloa
 // time in seconds since epoch; pressure in hPa
 JNI_FN(updatePressure)(JNIEnv* env, jclass, jdouble time, jfloat hPa)
 {
-  runOnApp([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
+  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
 }
 
 JNI_FN(updateSteps)(JNIEnv* env, jclass, jdouble time, jint nsteps)
 {
-  runOnApp([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
+  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
 }
 
 JNI_FN(updateGpsStatus)(JNIEnv* env, jclass, int satsVisible, int satsUsed)
 {
-  runOnApp([=](){ MapsApp::inst->updateGpsStatus(satsVisible, satsUsed); });
+  MapsApp::queueFromPlatform([=](){ MapsApp::inst->updateGpsStatus(satsVisible, satsUsed); });
 }
 
 JNI_FN(handleUri)(JNIEnv* env, jclass, jstring juri)
@@ -299,7 +309,7 @@ JNI_FN(openFileDesc)(JNIEnv* env, jclass, jint request, jstring jfilename, jint 
     else if((request == ID_READ_FOLDER || request == ID_WRITE_FOLDER) && pickFolderCallback)
       platformRunOnAppThread([s, cb=std::move(pickFolderCallback)](){ cb(s.c_str()); });
     else if(request == DROPPED) {
-      runOnApp([s, jfd](){ MapsApp::inst->onFileDropped(std::make_unique<AndroidFile>(s, jfd)); });
+      MapsApp::queueFromPlatform([s, jfd](){ MapsApp::inst->onFileDropped(std::make_unique<AndroidFile>(s, jfd)); });
     }
   }
   openFileCallback = {};  // clear

@@ -110,4 +110,5 @@ public:
 
 private:
   void populateColorPickerMenu();
+  void addDebugMenus(Menu* overflowMenu);
 };

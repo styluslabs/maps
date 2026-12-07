@@ -1,7 +1,8 @@
 // UI automation (`ascend --automation <path>`, tests): linked only into desktop dev builds (AUTOMATION=1 -
 //  default except for release packages; see Makefile).  MapsApp calls this code only through hooks set by the
 //  static initializer below, so the app links w/o it.  Commands: ugui's UiDriver (dump, click, type, wait, ...)
-//  plus the map commands below; see `help`.
+//  plus the map commands below; see `help`.  Also test folder setup for --automation (MapsApp::initTestDirFn) and
+//  screenshots (MapsApp::screenshotFn, also used for Shift+PrintScreen).
 
 #include "mapsapp.h"
 #include "mapsources.h"
@@ -33,10 +34,147 @@
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
+#include <unistd.h>  // symlink()
+#include <fstream>
+#include <mutex>
+#include "log.h"
+#include "gl.h"  // Tangram::GL::bindFramebuffer
+#include <GL/gl.h>  // glReadPixels, etc. for screenshots
+#include <GL/glext.h>
+#include "stb_image_write.h"  // for screenshots
 
-// provided by platform main (linuxmain.cpp): save frame just drawn (called before buffer swap) as PNG; w <= 0
-//  for whole window
-bool screenshotPng(const char* path, int x, int y, int w, int h);
+extern PlatformWindow* platformWin;  // in mapsapp.cpp
+
+// spent more time trying to get xwd, maim, scrot, etc. working than it took to write this
+// save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap; used by
+//  automation) or front buffer (after swap; not supported by all drivers, e.g. black image w/ Xvfb + llvmpipe)
+static bool screenshotPng(const char* path, int x, int y, int w, int h, bool front = false)
+{
+  int winw = 0, winh = 0;
+  SDL_GetWindowSize(platformWin, &winw, &winh);
+  if(w <= 0 || h <= 0) { x = 0; y = 0; w = winw; h = winh; }
+  if(x < 0 || y < 0 || x + w > winw || y + h > winh) { return false; }
+  int stride = (3*w + 0x3) & ~0x3;  // initial value of GL_PACK_ALIGNMENT is 4
+  std::vector<unsigned char> pixels(stride*h);
+  GLint prevReadFB = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFB);
+  Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+  // reading front buffer gets MSAA resolve ... in general reading front buffer not guaranteed to work
+  glReadBuffer(front ? GL_FRONT : GL_BACK);
+  // GL_RGB, not GL_RGBA (alpha channel not allowed in screenshots)
+  glReadPixels(x, winh - y - h, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+  glReadBuffer(GL_BACK);
+  Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, prevReadFB);
+  stbi_flip_vertically_on_write(1);
+  bool ok = stbi_write_png(path, w, h, 3, pixels.data(), stride) != 0;
+  stbi_flip_vertically_on_write(0);
+  if(ok) { PLATFORM_LOG("Screenshot written to %s\n", path); }
+  return ok;
+}
+
+// test mode (w/ --automation): private folder for config, sources, cache, etc. w/ symlinks to resources, so
+//  nothing is shared w/ normal setup; temp folder (deleted on exit) unless --test-dir given
+static std::string tempTestDir;
+
+// rm -r w/o following symlinks (unlike removeDir(), which would recurse into linked resource folders)
+static bool removeTree(const std::string& path)
+{
+  struct stat st;
+  if(lstat(path.c_str(), &st) != 0) { return false; }
+  if(S_ISDIR(st.st_mode)) {
+    for(std::string child : lsDirectory(FSPath(path))) {
+      // lsDirectory() appends '/' to dirs (incl. symlinks to dirs), and lstat("link/") follows the link
+      while(!child.empty() && child.back() == '/') { child.pop_back(); }
+      removeTree(path + "/" + child);
+    }
+    return rmdir(path.c_str()) == 0;
+  }
+  return unlink(path.c_str()) == 0;
+}
+
+// resources to link (linuxapp.cpp)
+extern const std::vector<const char*> linkedResources;
+
+static bool initTestDir(const std::string& testDir)
+{
+  std::string dir = testDir;
+  if(dir.empty()) {
+    const char* tmp = getenv("TMPDIR");
+    std::string tmpl = std::string(tmp && tmp[0] ? tmp : "/tmp") + "/ascend-test-XXXXXX";
+    if(!mkdtemp(&tmpl[0])) { LOGE("Unable to create test folder %s", tmpl.c_str()); return false; }
+    dir = tempTestDir = tmpl;
+    std::atexit([](){ removeTree(tempTestDir); });
+  }
+  else if(!createPath(FSPath(dir, ""))) { LOGE("Unable to create test folder %s", dir.c_str()); return false; }
+  FSPath base(MapsApp::baseDir), test(canonicalPath(FSPath(dir, "")));
+  for(const char* l : linkedResources) {
+    struct stat st;
+    if(lstat(test.child(l).c_str(), &st) == 0) { continue; }  // existing test folder
+    if(symlink(base.child(l).c_str(), test.child(l).c_str()) != 0) {
+      LOGE("Unable to create symlink %s", test.child(l).c_str());
+      return false;
+    }
+  }
+  MapsApp::baseDir = FSPath(test.path, "").path;
+  PLATFORM_LOG("Test mode: using %s\n", MapsApp::baseDir.c_str());
+  return true;
+}
+
+// dump contents of tiles (all vector sources) at screen position to JSON files in base folder
+static void dumpTileContents(Map* map, float x, float y)
+{
+  using namespace Tangram;
+  static std::mutex logMutex;
+  double lng, lat;
+  map->screenPositionToLngLat(x, y, &lng, &lat);
+
+  DataTaskCb cb{[](std::shared_ptr<DataTask> task) {
+    if(!task->hasData() || !task->source()) return;
+    TileID id = task->tileId();
+    std::string filename = MapsApp::baseDir + ::fstring("dump_%s_%d_%d_%d.json", task->source()->name().c_str(), id.z, id.x, id.y);
+    //FileStream fout(filename.c_str(), "wb");
+    std::ofstream fout(filename);
+    std::lock_guard<std::mutex> lock(logMutex);
+    auto tileData = task->source()->parse(*task);  //task->source() ? : Mvt::parseTile(*task, 0);
+    std::vector<std::string> layerstr;
+    size_t totpts = 0, totfeats = 0;
+    for(const Layer& layer : tileData->layers) {
+      std::vector<std::string> featstr;
+      for(const Feature& feature : layer.features) {
+        size_t ng = feature.polygons.size(), np = feature.points.size(), nl = feature.lines.size();
+        size_t featpts = np;
+        for(auto& line : feature.lines) {
+          featpts += line.size();
+        }
+        for(auto& poly : feature.polygons) {
+          for(auto& line : poly) {
+            featpts += line.size();
+          }
+        }
+        std::string geom = ng ? std::to_string(ng) + " polygons" : nl ? std::to_string(nl) + " lines" : std::to_string(np) + " points";
+        geom += "; " + std::to_string(featpts) + " total points";
+        featstr.push_back("{ \"properties\": " + feature.props.toJson() + ", \"geometry\": \"" + geom + "\" }");
+        ++totfeats;
+        totpts += featpts;
+      }
+      layerstr.push_back("\"" + layer.name + "\": [\n  " + joinStr(featstr, ",\n  ") + "\n]");
+    }
+    fout << "{" << joinStr(layerstr, ",\n\n") << "}";
+    size_t nbytes = (*task).rawTileData->size();
+    LOGW("Tile dumped to %s (%llu bytes unzipped, %llu features, %llu points)", filename.c_str(), nbytes, totfeats, totpts);
+  }};
+
+  auto& tileSources = map->getScene()->tileSources();
+  for(auto& src : tileSources) {
+    if(!src->isRaster()) {
+      TileID tileId = lngLatTile(LngLat(lng, lat), int(map->getZoom()));
+      while(tileId.z > src->maxZoom())
+        tileId = tileId.getParent();
+      auto task = std::make_shared<DataTask>(tileId, src.get());
+      src->loadTileData(task, cb);
+    }
+  }
+}
 
 using Tangram::SceneUpdate;
 typedef UiDriver::CommandResult CmdRes;
@@ -528,6 +666,16 @@ void MapAutomation::addCommands()
     return UiDriver::CMD_DONE;
   });
 
+  d->addCommand("dumptile", "dumptile [x y] - dump contents of tiles (all vector sources) at map viewport center or"
+      " point (in pixels) to JSON files in base folder (written asynchronously)",
+      [=](const Args& args, std::string& status, std::string& out) {
+    if(args.size() != 1 && args.size() != 3) { status = "error: wrong arguments"; return UiDriver::CMD_DONE; }
+    Point p = args.size() == 3 ? Point(atof(args[1].c_str()), atof(args[2].c_str()))
+        : app->getMapViewport().center();
+    dumpTileContents(app->map.get(), p.x, p.y);
+    return UiDriver::CMD_DONE;
+  });
+
   d->addCommand("labels", "labels <file.json> - dump labels from last label update (text, state, priority,"
       " screen and world position, OBBs; see testing/labels/README.md); labels record <dir>|stop - dump labels"
       " after every frame drawn to <dir>/NNN.json (max 1000)",
@@ -658,6 +806,8 @@ static struct AutomationInit {
   AutomationInit() {
     ascendStartAutomationRef = ascendStartAutomation;
     MapsApp::startAutomationFn = startAutomation;
+    MapsApp::initTestDirFn = initTestDir;
+    MapsApp::screenshotFn = screenshotPng;
     MapsApp::automationPoll = [](bool frameDrawn){
       if(pendingStart) {
         startAutomation(pendingPath);

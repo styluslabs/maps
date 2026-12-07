@@ -780,15 +780,4 @@ public class MapsActivity extends MainActivity implements GpsStatus.Listener, Lo
     intent.setType(mimetype);
     startActivity(Intent.createChooser(intent, finaltitle));
   }
-
-  public void notifyStatusBarBG(boolean isLight)
-  {
-    runOnUiThread(new Runnable() { @Override public void run() {
-      //SYSTEM_UI_FLAG_LIGHT_STATUS_BAR requests black text (for light background)
-      Window window = getWindow();
-      int flags = window.getDecorView().getSystemUiVisibility();
-      if(((flags & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0) != isLight)
-        window.getDecorView().setSystemUiVisibility(flags ^ View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-    } });
-  }
 }

@@ -706,6 +706,44 @@ void showModalCentered(Window* modal, SvgGui* gui)
   gui->showModal(modal, win);
 }
 
+// message box w/ buttons; callback gets title of button clicked
+void messageBox(SvgGui* gui, std::string title, std::string message,
+    std::vector<std::string> buttons, std::function<void(std::string)> callback)
+{
+  // copied from syncscribble
+  Dialog* dialog = createDialog(title.c_str());
+  Widget* dialogBody = dialog->selectFirst(".body-container");
+
+  for(size_t ii = 0; ii < buttons.size(); ++ii) {
+    Button* btn = dialog->addButton(buttons[ii].c_str(), [=](){ dialog->finish(int(ii)); });
+    if(ii == 0)
+      dialog->acceptBtn = btn;
+    if(ii + 1 == buttons.size())
+      dialog->cancelBtn = btn;
+  }
+
+  dialogBody->setMargins(10);
+  SvgText* msgNode = createTextNode(message.c_str());
+  dialogBody->addWidget(new Widget(msgNode));
+  // stylesheet must be set to measure text
+  dialog->documentNode()->setStylesheet(gui->windowStylesheet);
+  dialog->documentNode()->restyle();
+  // wrap message text as needed
+  std::string bmsg = SvgPainter::breakText(msgNode, std::min(800.0, 0.8*gui->windows.front()->winBounds().width()));
+  if(bmsg != message) {
+    msgNode->clearText();
+    msgNode->addText(bmsg.c_str());
+  }
+
+  dialog->onFinished = [=](int res){
+    if(callback)
+      callback(buttons[res]);
+    //delete dialog;  //gui->deleteWidget(dialog);  -- Window deletes node
+    SvgGui::delayDeleteWin(dialog);  // immediate deletion causes crash when closing link dialog by dbl click
+  };
+  gui->showModal(dialog, gui->windows.front()->modalOrSelf());
+}
+
 void sendKeyPress(SvgGui* gui, Widget* widget, int sdlkey, int mods)
 {
   SDL_Event event = {0};

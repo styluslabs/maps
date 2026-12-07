@@ -1,19 +1,19 @@
-// Windows: MapsApp platform hooks and location (Win32 Location API); platform layer is
-//  ugui/platforms/winmain.cpp and appMain() is in mapsapp.cpp
+// Windows: MapsApp platform hooks, console logging setup, and location (Win32 Location API); platform layer is
+//  ugui/platforms/winmain.cpp, appMain() and desktop (Linux and Windows) parts are in mapsapp.cpp
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include "mapsapp.h"
+#include "windowsPlatform.h"
 #include "ugui/svggui_platform.h"
 #include "util.h"
 #include "log.h"
 
-bool MapsApp::openURL(const char* url) { return platformOpenURL(url); }
-void MapsApp::notifyStatusBarBG(bool) {}
-void MapsApp::setServiceState(int state, float intervalSec, float minDist) {}
-void MapsApp::updateServiceNotification(const char* text, int64_t startMs) {}
-void MapsApp::getSafeAreaInsets(float *top, float *bottom) { *top = 0; *bottom = 0; }
-void MapsApp::extractAssets(const char*) {}
+void desktopInit(bool testMode)
+{
+  winLogToConsole = attachParentConsole();  // printing to old console is slow, but Powershell is fine
+  Tangram::WindowsPlatform::logToConsole = winLogToConsole;
+}
 
 // Win32 location API
 // It seems Win32 Sensor API may not work for GPS on Windows 10+; code removed 22 March 2026
@@ -65,7 +65,7 @@ public:
     pLL->GetAltitudeError(&alterr);
     // COM calls this from message dispatch (STA) inside platformProcessEvents(), so queue for app thread
     Location loc{unixMs/1000.0, lat, lon, float(poserr), alt, float(alterr), 0, 0, 0, 0};
-    platformRunOnAppThread([loc](){ if(MapsApp::inst) { MapsApp::inst->updateLocation(loc); } });
+    MapsApp::queueFromPlatform([loc](){ MapsApp::inst->updateLocation(loc); });
     pLL->Release();
     return S_OK;
   }
