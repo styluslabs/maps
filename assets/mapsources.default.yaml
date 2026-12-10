@@ -310,6 +310,8 @@ bathymetry:
   layers: [hillshade]
   updates:
     "styles.hillshade.mix#-1": bathymetry
+  updates_raster:
+    styles.ocean-polygons.shaders.defines.BATHY_RASTER_BASE: true
 
 mapterhorn:
   title: Hillshading (Mapterhorn)

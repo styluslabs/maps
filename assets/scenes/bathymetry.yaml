@@ -10,23 +10,46 @@ sources:
         cache: topobathy
 
 global:
+    # elevation raster for vector tiles (also set by terrain-3d.yaml), so ocean-polygons can shade seafloor in 2D
+    elevation_sources: [elevation]
     # coarser contour interval below sea level (bathymetry data is low resolution)
     bathy_contour_scale: 4
+    # 3D terrain: hillshade terrain mesh isn't clamped at sea level (terrain_3d_min_elev, terrain-3d.yaml) so
+    #  seafloor is shown; everything else (lines, labels, camera) stays clamped at sea level
+    bathy_min_elev: -11000
 
 styles:
-    # hillshade mixin
-    bathymetry:
+    # seafloor tint (shared by hillshade mixin in 3D and ocean-polygons)
+    bathy-tint:
         shaders:
-            defines:
-                HILLSHADE_HYPS_ALPHA_FN: bathyHypsAlpha
             uniforms:
-                # tint at max depth (rgb, alpha) - only used in 2D w/ vector base map
+                # tint at max depth (rgb, alpha); alpha only used in 2D w/ vector base map
                 u_bathy_color: [0.12, 0.30, 0.55, 0.55]
             blocks:
                 global: |
-                    // fade out hypsometric tint below sea level (lowest stop color is used for land below sea
-                    //  level, e.g., Netherlands), so it isn't applied to ocean
+                    // light blue in shallow water, darken w/ log of depth to distinguish continental shelf
+                    vec3 bathyTint(float elev) {
+                        float d = clamp(log(1. + max(-elev, 0.)/30.)/log(200.), 0., 1.);
+                        return mix(vec3(0.62, 0.80, 0.92), u_bathy_color.rgb, d);
+                    }
+
+    # hillshade mixin
+    bathymetry:
+        mix: bathy-tint
+        shaders:
+            defines:
+                HILLSHADE_HYPS_ALPHA_FN: bathyHypsAlpha
+                TANGRAM_MIN_ELEVATION: global.bathy_min_elev
+            blocks:
+                global: |
+                    // 3D: fade out hypsometric tint below sea level (lowest stop color is used for land below sea
+                    //  level, e.g., Netherlands), so it isn't applied to seafloor; 2D: ocean-polygons are drawn
+                    //  over hillshade at zooms w/ hypsometric tint, so no change needed
+                    #ifdef TANGRAM_TERRAIN_3D
                     float bathyHypsAlpha(float elev) { return 0.75*smoothstep(-40., -10., elev); }
+                    #else
+                    float bathyHypsAlpha(float elev) { return 0.75; }
+                    #endif
                 filter: |
                     #ifdef HILLSHADE_BLEND_OVER
                     // darken (ocean, drawn under hillshade) with depth - log scale to distinguish continental shelf
@@ -36,23 +59,79 @@ styles:
                     float out_a = bathy_a + color.a*(1. - bathy_a);
                     color.rgb = (shading.rgb*u_bathy_color.rgb*bathy_a + color.rgb*color.a*(1. - bathy_a))/out_a;
                     color.a = out_a;
+                    #elif defined(TANGRAM_TERRAIN_3D)
+                    // 3D: tint seafloor directly (ocean-surface is translucent); tint starts just below sea level
+                    //  (land below sea level is mostly > -10m)
+                    color.rgb = mix(color.rgb, color.rgb*bathyTint(elev)/0.88, smoothstep(-2., -20., elev));
                     #endif
 
-    # in 2D, ocean polygons (from base map scene) are drawn just under hillshade layer (instead of above it) so
-    #  that seafloor relief, contours, and depth tint are shown; in 3D, ocean is drawn over terrain as before
+    # in 2D w/ vector base map at z >= 10, ocean polygons (from base map scene) are drawn just under hillshade
+    #  layer (instead of above it) so that seafloor relief, contours, and depth tint are shown; at z < 10
+    #  (hypsometric tint, which can't distinguish shallow water from land below sea level) and w/ raster base map
+    #  (opaque, drawn under ocean; BATHY_RASTER_BASE set by mapsources.yaml), ocean polygons are drawn normally
+    #  and shade themselves like seafloor (no contours); in 3D, ocean polygons are drawn behind all other geometry
+    #  (only visible where terrain is missing) and ocean-surface draws translucent water at sea level over the
+    #  seafloor
     # - 5 below earth_order since proxy tiles are drawn (proxy depth) layers lower - hillshade proxy tile must
     #  stay above water of non-proxy OSM tile (but water must stay above landcover, max order 590)
     ocean-polygons:
+        mix: [get-elevation, bathy-tint]
         shaders:
             defines:
                 OCEAN_LAYER: global.earth_order
             blocks:
                 position: |
                     #ifdef TANGRAM_TERRAIN_3D
-                    // need to match depth_shift in raster style or ocean will be placed under terrain
+                    // drawn at sea level (no parallax), but w/ depth just in front of far plane, so it is only
+                    //  visible where there is no terrain: cracks between terrain tiles and missing terrain tiles
+                    //  (e.g. raster base map w/o tiles over ocean, like Worldcover); polygon.vs adds
+                    //  (proxy - layer)*(TANGRAM_DEPTH_DELTA*w + depth_shift) to clip z after this block
+                    vec4 bathy_clip = u_proj * (u_view * position);
+                    layer = proxy - 1.0;
+                    depth_shift = (0.9999 - TANGRAM_DEPTH_DELTA)*bathy_clip.w - bathy_clip.z;
+                    #elif !defined(BATHY_RASTER_BASE)
+                    if(u_map_position.z >= 10.) { layer = float(OCEAN_LAYER) - 5.0; }
+                    #endif
+                color: |
+                    #if !defined(TANGRAM_TERRAIN_3D) && !defined(BATHY_RASTER_BASE)
+                    if(u_map_position.z < 10.)
+                    #endif
+                    {
+                        // approximate seafloor appearance (hillshade style w/ 3D tint); lighting approximates
+                        //  hillshade.yaml lights (ambient 0.7, diffuse 0.2 from above and from upper left)
+                        vec2 grad;
+                        float elev = getElevationGrad(grad);
+                        vec3 n = normalize(vec3(-4.5*mercatorSecLat()*grad, 1.));
+                        float shade = 0.7 + 0.2*n.z + 0.2*max(dot(n, normalize(vec3(-1., 1., 1.))), 0.);
+                        color.rgb = shade*bathyTint(elev);
+                    }
+
+    # 3D only: translucent sea surface (from ocean polygons, so coastline is sharp even where DEM is coarse,
+    #  e.g., shallow bays) at sea level over the seafloor, more transparent over deeper water; drawn after
+    #  hillshade (blend_order -1002)
+    ocean-surface:
+        base: polygons
+        mix: get-elevation
+        lighting: false
+        blend: translucent
+        blend_order: -1001
+        shaders:
+            uniforms:
+                # surface alpha in shallow water (shows coastline) and deep water (shows seafloor relief)
+                u_surface_alpha_shallow: 0.7
+                u_surface_alpha_deep: 0.3
+            blocks:
+                position: |
+                    #ifdef TANGRAM_TERRAIN_3D
+                    // match depth_shift of terrain-3d (lines on water, e.g. ferries, are drawn at sea level too)
                     depth_shift = -0.02*u_proj[2][3];
                     #else
-                    layer = float(OCEAN_LAYER) - 5.0;
+                    position = vec4(0., 0., 0., 1.);  // degenerate triangles - nothing drawn in 2D
+                    #endif
+                color: |
+                    #ifdef TANGRAM_TERRAIN_3D
+                    float elev = getElevation();
+                    color.a = mix(u_surface_alpha_shallow, u_surface_alpha_deep, smoothstep(-5., -100., elev));
                     #endif
 
     # other water (lakes, rivers) is also drawn under hillshade in 2D to show lake bathymetry, but only at zooms
@@ -74,3 +153,6 @@ layers:
     # ocean sublayer keeps ocean-polygons
     water:
         draw: { polygons: { style: water-polygons } }
+        ocean-surface:
+            filter: [ { water: ocean }, { class: ocean } ]
+            draw: { ocean-surface: { style: ocean-surface, order: global.order.water, color: global.color.water } }
