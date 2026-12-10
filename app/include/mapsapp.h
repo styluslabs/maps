@@ -113,6 +113,7 @@ public:
   float orientation = 0;
   float locMarkerAngle = 0;
   CameraPosition prevCamPos;
+  CameraPosition touchStartCamPos = {0, 0, 0, 0, NAN};  // tilt = NAN: no gesture to check
   enum { NO_FOLLOW = 0, FOLLOW_PENDING, FOLLOW_POS, FOLLOW_ORIENT } followState = NO_FOLLOW;
   double orientationTime = 0;
 

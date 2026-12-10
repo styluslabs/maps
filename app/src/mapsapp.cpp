@@ -470,6 +470,13 @@ void MapsApp::mapUpdate(double time)
   // hide attribution upon interaction
   if(!touchHandler->touchPoints.empty())
     ui->hideAttribution();
+  else if(touchStartCamPos.tilt == 0) {
+    // auto-enable 3D terrain at end of gesture tilting map from zero tilt (disabled by reorient button, not by
+    //  gesture back to 0 tilt)
+    if(map->getTilt() != 0 && !terrain3D)
+      setTerrain3D(true);
+    touchStartCamPos.tilt = NAN;  // only check once per gesture
+  }
 
   if(locMarkerNeedsUpdate || locMarkerAngle != orientation + map->getRotation()*180/float(M_PI)) {
     updateLocMarker();
