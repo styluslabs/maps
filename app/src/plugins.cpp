@@ -700,11 +700,22 @@ Button* PluginManager::createPanel()
 
   Widget* pluginContent = createColumn({jsEdit, runBtn, resultText, creditsHRule, creditsText}, "", "", "fill");
 
-  Button* refreshBtn = createToolbutton(MapsApp::uiIcon("refresh"), "Reload plugins");
-  refreshBtn->onClicked = [=](){ reload(); };
+  Button* overflowBtn = createToolbutton(MapsApp::uiIcon("overflow"), "More");
+  Menu* overflowMenu = createMenu(Menu::VERT_LEFT, false);
+  overflowBtn->setMenu(overflowMenu);
+  overflowMenu->addItem("Reload plugins", [=](){ reload(); });
+  // Android: default baseDir (Android/data/...) cannot be browsed by other apps
+#if PLATFORM_IOS
+  // baseDir is Documents folder, shown in Files app (UIFileSharingEnabled); shareddocuments:// opens Files app
+  overflowMenu->addItem("Open config folder", [=](){
+    platformOpenURL(("shareddocuments://" + MapsApp::baseDir).c_str());
+  });
+#elif PLATFORM_DESKTOP
+  overflowMenu->addItem("Open config folder", [=](){ platformOpenURL(MapsApp::baseDir.c_str()); });
+#endif
   auto toolbar = ui->createPanelHeader(MapsApp::uiIcon("textbox"), "Plugins");
   toolbar->addWidget(createStretch());
-  toolbar->addWidget(refreshBtn);
+  toolbar->addWidget(overflowBtn);
   Widget* pluginPanel = ui->createMapPanel(toolbar, pluginContent, NULL, false);
 
   Button* pluginBtn = ui->createPanelButton(MapsApp::uiIcon("textbox"), "Plugin console", pluginPanel, true);
