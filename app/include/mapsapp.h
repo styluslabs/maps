@@ -6,6 +6,7 @@
 #include "ulib/threadutil.h"
 
 class TouchHandler;
+class DevHooks;
 class MapsTracks;
 class MapsBookmarks;
 class MapsOffline;
@@ -215,15 +216,9 @@ public:
   static ThreadSafeQueue< std::function<void()> > taskQueue;
   static std::thread::id mainThreadId;
   static bool runApplication;
-  // UI automation hooks, set by automation.cpp (only linked into desktop dev builds); NULL otherwise
-  static bool (*startAutomationFn)(const std::string& path);
-  static void (*automationPoll)(bool frameDrawn);  // call after each iteration of main loop
-  // test mode (w/ --automation): private test folder (temp folder, deleted on exit, if testDir is empty) w/ links
-  //  to resources is set as base folder; false on error
-  static bool (*initTestDirFn)(const std::string& testDir);
-  // save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap) or
-  //  front buffer (after swap)
-  static bool (*screenshotFn)(const char* path, int x, int y, int w, int h, bool front);
+  // UI automation and other dev features (automation.h), set by automation.cpp (only linked into Linux desktop
+  //  dev builds); NULL otherwise
+  static DevHooks* devHooks;
   // automation: frames update map (incl. 3D terrain depth pass) and UI but draw nothing to the screen (no map
   //  render, no blits, no buffer swap), except a frame requested w/ drawNextFrame (e.g. for a screenshot); note
   //  that map selection (picking) is done by map render

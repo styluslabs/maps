@@ -1,4 +1,5 @@
 #include "mapsapp.h"
+#include "automation.h"
 #include "mapsgui.h"
 #include "scene/scene.h"
 #include "data/tileSource.h"
@@ -70,10 +71,7 @@ SQLiteDB MapsApp::placesDB;
 std::vector<Color> MapsApp::markerColors;
 SvgGui* MapsApp::gui = NULL;
 bool MapsApp::runApplication = true;
-bool (*MapsApp::startAutomationFn)(const std::string& path) = NULL;
-void (*MapsApp::automationPoll)(bool frameDrawn) = NULL;
-bool (*MapsApp::initTestDirFn)(const std::string& testDir) = NULL;
-bool (*MapsApp::screenshotFn)(const char* path, int x, int y, int w, int h, bool front) = NULL;
+DevHooks* MapsApp::devHooks = NULL;
 bool MapsApp::noDraw = false;
 bool MapsApp::drawNextFrame = false;
 bool MapsApp::simulateTouch = false;
@@ -1388,16 +1386,18 @@ void MapsApp::extractAssets(const char*) {}
 
 bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
 {
-  // --automation <path> (UI automation, see automation.cpp; implies test mode) and --test-dir <dir> (folder for
-  //  test mode instead of temp folder) must be handled before config is loaded
-  std::string testDir;
+  // --automation <path> (UI automation, see automation.cpp; implies test mode), --test-dir <dir> (folder for
+  //  test mode, not cleared, instead of default folder) and --test-cache <dir>|none (shared tile cache for test
+  //  mode) must be handled before config is loaded
+  std::string testDir, testCache;
   std::vector<const char*> args;
   for(int argi = 1; argi < argc; ++argi) {
     if(argi + 1 < argc && strcmp(argv[argi], "--automation") == 0) { automationPath = argv[++argi]; }
     else if(argi + 1 < argc && strcmp(argv[argi], "--test-dir") == 0) { testDir = argv[++argi]; }
+    else if(argi + 1 < argc && strcmp(argv[argi], "--test-cache") == 0) { testCache = argv[++argi]; }
     else { args.push_back(argv[argi]); }
   }
-  if(!automationPath.empty() && !MapsApp::startAutomationFn) {
+  if(!automationPath.empty() && !MapsApp::devHooks) {
     PLATFORM_LOG("UI automation not included in this build\n");
     automationPath.clear();
   }
@@ -1410,7 +1410,7 @@ bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
       MapsApp::baseDir = canonicalPath(FSPath(MapsApp::baseDir, "../../assets/"));
   }
   // test mode (w/ --automation): private test folder as base folder (automation.cpp)
-  if(!automationPath.empty() && !MapsApp::initTestDirFn(testDir)) { return false; }
+  if(!automationPath.empty() && !MapsApp::devHooks->initTestDir(testDir, testCache)) { return false; }
   desktopInit(!automationPath.empty());
   MapsApp::loadConfig("");
 
@@ -1501,10 +1501,10 @@ void appStarted(MapsApp* app)
           MapsApp::gui->pushUserEvent(SvgGui::KEYBOARD_HIDDEN, 0);  // can't use a menu item for this obviously
         else if(event->key.keysym.mod & KMOD_CTRL)
           SvgGui::debugDirty = !SvgGui::debugDirty;
-        else if((event->key.keysym.mod & KMOD_SHIFT) && MapsApp::screenshotFn) {  // dev builds (automation.cpp)
+        else if((event->key.keysym.mod & KMOD_SHIFT) && MapsApp::devHooks) {  // dev builds (automation.cpp)
           // after next frame (front buffer)
           afterFrameFn = [](){
-            MapsApp::screenshotFn((std::to_string(mSecSinceEpoch()/1000) + ".png").c_str(), 0, 0, 0, 0, true);
+            MapsApp::devHooks->screenshot((std::to_string(mSecSinceEpoch()/1000) + ".png").c_str(), 0, 0, 0, 0, true);
           };
           MapsApp::platform->requestRender();
         }
@@ -1527,7 +1527,7 @@ void appStarted(MapsApp* app)
   app->updateOrientation(0, M_PI/2, 0, 0);
 #endif
   app->updateGpsStatus(10, 10);  // turn location marker blue
-  if(!automationPath.empty()) { MapsApp::startAutomationFn(automationPath); }
+  if(!automationPath.empty()) { MapsApp::devHooks->startAutomation(automationPath); }
 }
 
 void appFrameDone(MapsApp* app, bool frameDrawn)
@@ -1640,12 +1640,14 @@ int appMain(int argc, char* argv[])
     bool frameDrawn = fbWidth > 0 && fbHeight > 0 && app->drawFrame(fbWidth, fbHeight);
     // after drawFrame() so view complete check sees new map state, and before swap so screenshot can read the
     //  new frame from back buffer
-    if(MapsApp::automationPoll)
-      MapsApp::automationPoll(frameDrawn);
+    if(MapsApp::devHooks)
+      MapsApp::devHooks->poll(frameDrawn);
     if(frameDrawn && !skipSwap)
       platformPresent();
     appFrameDone(app, frameDrawn);
   }
+  if(MapsApp::devHooks)
+    MapsApp::devHooks->shutdown();
 
 #if PLATFORM_DESKTOP
   // save window position

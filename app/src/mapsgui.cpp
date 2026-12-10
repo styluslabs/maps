@@ -1,5 +1,6 @@
 #include "mapsgui.h"
 #include "mapsapp.h"
+#include "automation.h"
 #include "debug/textDisplay.h"
 #include "util/mapProjection.h"
 #include "scene/scene.h"
@@ -990,6 +991,10 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
   progressWidget = new ProgressCircleWidget;
   progressWidget->setMargins(0, 0, 6, 0);
   progressWidget->setVisible(false);
+  // debug "Step tile loading": click shows next tile that is ready
+  progressWidget->addHandler([this](SvgGui* gui, SDL_Event* event){
+    return event->type == SDL_FINGERDOWN && MapsApp::devHooks && MapsApp::devHooks->releaseTile();
+  });
 
   bool revbtns = MapsApp::cfg()["ui"]["reverse_map_btns"].as<bool>(false);
   Widget* floatToolbar = createColumn({progressWidget, gpsStatusBtn, reorientBtn, recenterBtn});
@@ -1082,6 +1087,15 @@ void MapsGui::addDebugMenus(Menu* overflowMenu)
       MapsApp::config["force_offline"] = offline;
     };
     appDebugMenu->addItem(offlineCb);
+
+    if(MapsApp::devHooks) {
+      Button* holdTilesCb = createCheckBoxMenuItem("Step tile loading");
+      holdTilesCb->onClicked = [=](){
+        holdTilesCb->setChecked(!holdTilesCb->isChecked());
+        MapsApp::devHooks->holdTiles(holdTilesCb->isChecked());
+      };
+      appDebugMenu->addItem(holdTilesCb);
+    }
     if(MapsApp::cfg()["force_offline"].as<bool>(false))
       offlineCb->onClicked();
 

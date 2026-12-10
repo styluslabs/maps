@@ -54,10 +54,6 @@ styles:
                     #ifdef TANGRAM_TERRAIN_3D
                     // use larger depth delta near camera to prevent terrain from covering geometry
                     depth_shift = -0.02*u_proj[2][3];
-                    #ifdef TANGRAM_RASTER_STYLE
-                    // need sufficient offset for proxy levels to prevent terrain poking through level above
-                    proxy *= 48.0;
-                    #endif
                     float elev3d = max(getElevation(), float(TANGRAM_MIN_ELEVATION));
                     position.z += float(TANGRAM_TERRAIN_SCALE) * elev3d;
                     v_world_position.z += elev3d;
