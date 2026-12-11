@@ -613,7 +613,7 @@ public class MapsActivity extends MainActivity implements GpsStatus.Listener, Lo
       public void onFailure(@Nullable final IOException e) {
         if (httpRequestHandles.remove(requestHandle) == null) { return; }
         String msg = (e == null) ? "" : e.getMessage();
-        MapsLib.onUrlComplete(requestHandle, null, msg);
+        MapsLib.onUrlComplete(requestHandle, null, msg, 0);
         //Log.v("Tangram", "Got failure " + msg + " for " + url);
       }
 
@@ -622,17 +622,17 @@ public class MapsActivity extends MainActivity implements GpsStatus.Listener, Lo
         //Log.v("Tangram", "Got response " + code + " for " + url);
         if (httpRequestHandles.remove(requestHandle) == null) { return; }
         if (code >= 200 && code < 300) {
-          MapsLib.onUrlComplete(requestHandle, rawDataBytes, null);
+          MapsLib.onUrlComplete(requestHandle, rawDataBytes, null, code);
         } else {
           MapsLib.onUrlComplete(requestHandle, null,
-                  "Unexpected response code: " + code + " for URL: " + url);
+                  "Unexpected response code: " + code + " for URL: " + url, code);
         }
       }
 
       @Override
       public void onCancel() {
         if (httpRequestHandles.remove(requestHandle) == null) { return; }
-        MapsLib.onUrlComplete(requestHandle, null, null);
+        MapsLib.onUrlComplete(requestHandle, null, null, 0);
       }
     };
 

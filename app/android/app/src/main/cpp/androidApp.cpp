@@ -201,9 +201,9 @@ JNI_FN(onLowPower)(JNIEnv* env, jclass, jint state)
   MapsApp::queueFromPlatform([=](){ MapsApp::inst->onLowPower(state); });
 }
 
-JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstring err)
+JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstring err, jint httpStatus)
 {
-  static_cast<AndroidPlatform*>(MapsApp::platform)->onUrlComplete(env, handle, data, err);
+  static_cast<AndroidPlatform*>(MapsApp::platform)->onUrlComplete(env, handle, data, err, httpStatus);
 }
 
 JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat, double lng, float poserr,

@@ -14,7 +14,8 @@ public class MapsLib
   public static native void init(MapsActivity mapsActivity, AssetManager assetManager, String extFileDir, int versionCode);
   public static native void onTrimMemory(int level);  // level is ComponentCallbacks2.TRIM_MEMORY_*
   public static native void onLowPower(int state);
-  public static native void onUrlComplete(long requestHandle, byte[] rawDataBytes, String errorMessage);
+  // httpStatus: HTTP status code if a response was received, else 0
+  public static native void onUrlComplete(long requestHandle, byte[] rawDataBytes, String errorMessage, int httpStatus);
   public static native void updateLocation(int provider, long time, double lat, double lng, float poserr, double alt, float alterr, float dir, float direrr, float spd, float spderr);
   public static native void updateOrientation(long time, float azimuth, float pitch, float roll);
   public static native void updateGpsStatus(int satsVisible, int satsUsed);
