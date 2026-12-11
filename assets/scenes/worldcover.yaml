@@ -1,7 +1,7 @@
 # ESA WorldCover land cover recoloring
-# - expects base raster (raster index 0) with raw WorldCover class codes (10, 20, ... 90, 95, 100) in red
-#  channel and alpha 0 for no data, e.g., Planetary Computer esa-worldcover w/o colormap_name
-# - source must use `filtering: nearest` since interpolating class codes is meaningless; we instead do bilinear
+# - expects base raster (raster index 0) with official WorldCover class colors (exact, e.g. Terrascope mapproxy
+#  tiles), alpha 0 for no data
+# - source must use `filtering: nearest` since interpolating class colors is meaningless; we instead do bilinear
 #  interpolation of the output colors of the 4 nearest texels ourselves
 # - worldcover-colors entry in mapsources.yaml mixes worldcover-raster into base raster style (raster-0) and
 #  worldcover-hillshade into hillshade style
@@ -12,9 +12,9 @@ styles:
         shaders:
             uniforms:
                 u_wc_nodata: global.earth_color
-                # colormap indexed by class code: pixel x = code; codes w/o a rect (incl. 0 = no data) are
-                #  transparent; rects must be exactly 1px wide at integer x so sampling at texel centers (with
-                #  linear filtering) returns exact colors
+                # colormap indexed by key of official class color (see worldcoverClassColor()): pixel x = key;
+                #  keys w/o a rect are transparent; rects must be exactly 1px wide at integer x so sampling at
+                #  texel centers (with linear filtering) returns exact colors
                 # - https://esa-worldcover.org/en/data-access - official colors in comments
                 # - main classes: cropland, grassland, trees, bare, built-up; grass is yellowish for contrast w/ trees
                 #  (hue difference survives hillshading better than lightness difference), so cropland (often dominant
@@ -22,25 +22,27 @@ styles:
                 # - CIEDE2000: tree/grass 12.5, grass/crop 15.9, tree/crop 23.3, crop/built 11.5, built/bare only 5.9;
                 #  rare classes may be similar
                 u_wc_colormap: |
-                    data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="101" height="1">
-                      <rect x="10" y="0" width="1" height="1" fill="#A8CC8C" /> <!-- tree cover (#006400) -->
-                      <rect x="20" y="0" width="1" height="1" fill="#C9D19B" /> <!-- shrubland (#FFBB22) -->
-                      <rect x="30" y="0" width="1" height="1" fill="#ECEFB0" /> <!-- grassland (#FFFF4C) -->
-                      <rect x="40" y="0" width="1" height="1" fill="#F6E0CA" /> <!-- cropland (#F096FF) -->
-                      <rect x="50" y="0" width="1" height="1" fill="#D0CCCC" /> <!-- built-up (#FA0000) -->
-                      <rect x="60" y="0" width="1" height="1" fill="#E2E2DE" /> <!-- bare/sparse vegetation (#B4B4B4) -->
-                      <rect x="70" y="0" width="1" height="1" fill="#F8FAFF" /> <!-- snow and ice (#F0F0F0) -->
-                      <rect x="80" y="0" width="1" height="1" fill="#A6CBEA" /> <!-- permanent water bodies (#0064C8) -->
-                      <rect x="90" y="0" width="1" height="1" fill="#B4DCD2" /> <!-- herbaceous wetland (#0096A0) -->
-                      <rect x="95" y="0" width="1" height="1" fill="#98C4A4" /> <!-- mangroves (#00CF75) -->
-                      <rect x="100" y="0" width="1" height="1" fill="#DCDCC4" /> <!-- moss and lichen (#FAE6A0) -->
+                    data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="1">
+                      <rect x="4" y="0" width="1" height="1" fill="#A8CC8C" /> <!-- 10 tree cover (#006400) -->
+                      <rect x="56" y="0" width="1" height="1" fill="#C9D19B" /> <!-- 20 shrubland (#FFBB22) -->
+                      <rect x="61" y="0" width="1" height="1" fill="#ECEFB0" /> <!-- 30 grassland (#FFFF4C) -->
+                      <rect x="59" y="0" width="1" height="1" fill="#F6E0CA" /> <!-- 40 cropland (#F096FF) -->
+                      <rect x="48" y="0" width="1" height="1" fill="#D0CCCC" /> <!-- 50 built-up (#FA0000) -->
+                      <rect x="42" y="0" width="1" height="1" fill="#E2E2DE" /> <!-- 60 bare/sparse vegetation (#B4B4B4) -->
+                      <rect x="63" y="0" width="1" height="1" fill="#F8FAFF" /> <!-- 70 snow and ice (#F0F0F0) -->
+                      <rect x="7" y="0" width="1" height="1" fill="#A6CBEA" /> <!-- 80 permanent water bodies (#0064C8) -->
+                      <rect x="10" y="0" width="1" height="1" fill="#B4DCD2" /> <!-- 90 herbaceous wetland (#0096A0) -->
+                      <rect x="13" y="0" width="1" height="1" fill="#98C4A4" /> <!-- 95 mangroves (#00CF75) -->
+                      <rect x="62" y="0" width="1" height="1" fill="#DCDCC4" /> <!-- 100 moss and lichen (#FAE6A0) -->
                     </svg>
             blocks:
                 global: |
                     #ifdef TANGRAM_FRAGMENT_SHADER
+                    // official class colors differ in the top 2 bits of each channel, so key = 16*r2 + 4*g2 + b2
+                    //  (0 - 63) identifies the class; no channel value is close to a multiple of 64
                     vec4 worldcoverClassColor(vec4 texel) {
-                      float c = floor(texel.r*255. + 0.5);
-                      return texel.a < 0.5 ? vec4(0.) : texture2D(u_wc_colormap, vec2((c + 0.5)/101., 0.5));
+                      float key = dot(floor(texel.rgb*(255./64.)), vec3(16., 4., 1.));
+                      return texel.a < 0.5 ? vec4(0.) : texture2D(u_wc_colormap, vec2((key + 0.5)/64., 0.5));
                     }
 
                     // bilinear interpolation of class colors of 4 nearest texels of raster 0 (sampler array
