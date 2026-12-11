@@ -73,7 +73,7 @@ void SourceBuilder::addLayer(const std::string& key, float opacity)  //, const Y
         updates.emplace_back("+sources." + rasterN + "." + attr.first.Scalar(), yamlToStr(attr.second));
     }
     // if cache file is not explicitly specified, use key since it is guaranteed to be unique
-    if(!src["cache"] || src["cache"].Scalar() != "false")
+    if(!src["cache"])
       updates.emplace_back("+sources." + rasterN + ".cache", key);
     if(MapsApp::terrain3D)
       updates.emplace_back("+sources." + rasterN + ".rasters", "global.elevation_sources");
