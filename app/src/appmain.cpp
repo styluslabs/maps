@@ -5,6 +5,7 @@
 #include "mapsapp.h"
 #include "automation.h"
 #include "util.h"
+#include "gaml/src/yaml.h"
 #include "ugui/svggui.h"
 #include "ugui/svggui_platform.h"
 #include "util/elevationManager.h"

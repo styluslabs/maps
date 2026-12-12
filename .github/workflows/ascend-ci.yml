@@ -328,9 +328,9 @@ jobs:
           echo "master has moved on from $GITHUB_SHA: not publishing"
           exit 0
         fi
-        mkdir assets
-        cp artifacts/release-linux-tgz/*.tar.gz assets/ascend-linux-x86_64.tar.gz
-        cp artifacts/app-release-apk/app-release.apk assets/ascend-android.apk
+        mkdir release-assets  # not assets/: repo has an assets/ folder
+        cp artifacts/release-linux-tgz/*.tar.gz release-assets/ascend-linux-x86_64.tar.gz
+        cp artifacts/app-release-apk/app-release.apk release-assets/ascend-android.apk
         git tag -f nightly "$GITHUB_SHA"
         git push -f origin refs/tags/nightly
         notes="Development build from master at ${GITHUB_SHA:0:8} ($(git log -1 --format=%cs "$GITHUB_SHA")), version $(git describe --tags --match 'v*' "$GITHUB_SHA"): $(git log -1 --format=%s "$GITHUB_SHA" | cut -c1-300)
@@ -347,4 +347,4 @@ jobs:
         else
           gh release create nightly --prerelease --title "Nightly" --notes "$notes" --verify-tag
         fi
-        gh release upload nightly assets/* --clobber
+        gh release upload nightly release-assets/* --clobber
