@@ -785,6 +785,9 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
       return true;
     }
     if(event->type == SDL_KEYDOWN) {
+      // testing/debugging shortcuts (dev builds, see DevHooks::onKey())
+      if(MapsApp::devHooks && MapsApp::devHooks->onKey(event))
+        return true;
       if(event->key.keysym.sym == SDLK_ESCAPE || event->key.keysym.sym == SDLK_AC_BACK) {
         // Android won't let us disable back gesture, but we can just swallow events making it a no-op!
         if(!MapsApp::cfg()["ui"]["enable_back_key"].as<bool>(true)) {}
@@ -807,6 +810,18 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
         }
         return true;
       }
+#if PLATFORM_DESKTOP
+      else if(event->key.keysym.sym == SDLK_q && event->key.keysym.mod & KMOD_CTRL) {
+        MapsApp::runApplication = false;
+        return true;
+      }
+      else if(event->key.keysym.sym == SDLK_F5) {
+        app->mapsSources->reload();
+        app->pluginManager->reload();
+        app->loadSceneFile();  // reload scene
+        return true;
+      }
+#endif
     }
     return false;
   });

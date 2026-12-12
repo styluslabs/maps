@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <malloc.h>  // malloc_trim()
 #include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>  // symlink()
@@ -47,7 +48,7 @@
 #include <GL/glext.h>
 #include "stb_image_write.h"  // for screenshots
 
-extern PlatformWindow* platformWin;  // in mapsapp.cpp
+extern PlatformWindow* platformWin;  // in appmain.cpp
 
 // spent more time trying to get xwd, maim, scrot, etc. working than it took to write this
 // save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer, i.e., after frame is
@@ -94,7 +95,7 @@ static bool removeTree(const std::string& path)
   return unlink(path.c_str()) == 0;
 }
 
-// resources to link (linuxapp.cpp)
+// resources to link (appmain.cpp)
 extern const std::vector<const char*> linkedResources;
 
 // lock file in dir (flock, released when process exits); false if another instance holds it
@@ -1038,15 +1039,32 @@ public:
     }
     if(automation) { automation->poll(frameDrawn); }
   }
-  void screenshotNextFrame(const std::string& path) override {
-    pendingScreenshot = path;
-    MapsApp::drawNextFrame = true;  // w/ draw off
-    MapsApp::platform->requestRender();
-  }
-  void layoutSvgNextFrame(const std::string& path) override {
-    pendingLayoutSvg = path;
-    SvgGui::debugLayout = true;  // full layout w/ layout:ltwh attributes
-    MapsApp::platform->requestRender();
+  bool onKey(SDL_Event* event) override {
+    SDL_Keycode sym = event->key.keysym.sym;
+    bool ctrl = event->key.keysym.mod & KMOD_CTRL, shift = event->key.keysym.mod & KMOD_SHIFT;
+    if(sym == SDLK_F5 && ctrl && shift) {
+      malloc_trim(0);
+      PLATFORM_LOG("Ran malloc_trim(0)\n");
+    }
+    else if(sym != SDLK_PRINTSCREEN)
+      return false;
+    else if(ctrl && shift)
+      MapsApp::gui->pushUserEvent(SvgGui::KEYBOARD_HIDDEN, 0);  // can't use a menu item for this obviously
+    else if(ctrl)
+      SvgGui::debugDirty = !SvgGui::debugDirty;
+    else if(shift) {
+      // save next frame
+      pendingScreenshot = std::to_string(mSecSinceEpoch()/1000) + ".png";
+      MapsApp::drawNextFrame = true;  // w/ draw off
+      MapsApp::platform->requestRender();
+    }
+    else {
+      // save top window's SVG after next layout
+      pendingLayoutSvg = "debug_layout.svg";
+      SvgGui::debugLayout = true;  // full layout w/ layout:ltwh attributes
+      MapsApp::platform->requestRender();
+    }
+    return true;
   }
   void holdTiles(bool hold) override { setHoldTiles(hold); }
   bool releaseTile() override { return holdingTiles && (releaseTiles(1), true); }

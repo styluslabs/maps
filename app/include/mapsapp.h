@@ -71,7 +71,7 @@ public:
 class MapsApp
 {
 public:
-  MapsApp(Platform* _platform);
+  MapsApp();  // MapsApp::platform must be set
   ~MapsApp();  // impl must be outside header to allow unique_ptr members w/ incomplete types
 
   void mapUpdate(double time);
@@ -156,7 +156,7 @@ public:
   std::unique_ptr<MapsSearch> mapsSearch;
   std::unique_ptr<PluginManager> pluginManager;
 
-  void createGUI(SDL_Window* sdlWin);
+  void start(SDL_Window* sdlWin, float dpi);  // sets DPI, creates GUI, starts sensors, downloads, map source
   bool drawFrame(int fbWidth, int fbHeight);
   void setDpi(float dpi);
   // actions (from GUI)
@@ -249,10 +249,3 @@ private:
   NVGLUframebuffer* nvglFB = NULL;
   NVGSWUblitter* nvglBlit = NULL;
 };
-
-// platform specific parts of appMain(), in app/<platform>/ (Linux and Windows: in mapsapp.cpp)
-struct PlatformConfig;
-// before platformInit(): set up base folder, load config, and create Tangram platform (MapsApp::platform); may
-//  set window position and GL swap interval in cfg
-bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg);
-void appStarted(MapsApp* app);  // after MapsApp and GUI are created

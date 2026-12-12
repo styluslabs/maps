@@ -1,32 +1,11 @@
-// iOS: MapsApp platform hooks, iOS parts of appMain(), and callbacks from ioshelper.mm; platform layer is
-//  ugui/platforms/iosApp.mm and appMain() is in mapsapp.cpp
+// iOS: MapsApp platform hooks and callbacks from ioshelper.mm; platform layer is ugui/platforms/iosApp.mm and
+//  appMain() (incl. iOS parts) is in appmain.cpp
 #include "iosApp.h"
 #include "ugui/platforms/iosApp.h"
 #include "mapsapp.h"
 #include "tracks.h"
 #include "ugui/svggui.h"
 #include "ulib/fileutil.h"
-
-namespace Tangram {
-Platform* createiOSPlatform();  // iosPlatform.h is an Objective-C header
-}
-
-// appMain() parts
-bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
-{
-  // documents folder for config, cache, etc.; platform sets working dir to app bundle
-  MapsApp::baseDir = FSPath(getenv("HOME"), "Documents/").path;
-  MapsApp::loadConfig(FSPath(canonicalPath("./"), "assets/").c_str());
-  MapsApp::platform = Tangram::createiOSPlatform();
-  return true;
-}
-
-void appStarted(MapsApp* app)
-{
-  // docs say ~/Library/Caches can be cleared by iOS, so tiles should not be stored there!
-  iosPlatform_excludeFromBackup("cache");
-  iosPlatform_excludeFromBackup("fts1.sqlite");
-}
 
 // callbacks from UIKit run on the main thread (the app thread) inside platformProcessEvents(), so queue them
 //  to run after it returns, as the platform layer does for events
@@ -46,7 +25,7 @@ void MapsApp::pickFolderDialog(FilePathFn_t callback, bool readonly)
   // ... not used on iOS (photos are loaded with PhotoKit API)
 }
 
-// saveFileDialog() (mapsapp.cpp) writes file to temp folder
+// saveFileDialog() (appmain.cpp) writes file to temp folder
 void MapsApp::exportFile(const char* path, const char* mimeType, const char* title)
 {
   iosPlatform_exportDocument(path);

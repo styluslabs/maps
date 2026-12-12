@@ -1,6 +1,6 @@
 // Android: MapsApp platform hooks and app-specific JNI (com.styluslabs.maps.MapsLib, MapsActivity); platform layer
 //  is ugui/platforms/androidApp.cpp (com.styluslabs.ugui.MainActivity, which MapsActivity extends) and appMain()
-//  is in mapsapp.cpp
+//  (incl. Android parts) is in appmain.cpp
 // - calls from Java (UI thread or other threads) are passed to the app thread w/ platformRunOnAppThread(); app
 //  thread keeps running while there is no surface (and after activity is destroyed), e.g. for track recording
 #include <jni.h>
@@ -20,7 +20,6 @@
 #include "ugui/svggui_platform.h"
 #include "ulib/stringutil.h"
 #include "ulib/fileutil.h"
-#include "sqlite_fdvfs.h"
 
 using Tangram::AndroidPlatform;
 using Tangram::JniHelpers;
@@ -36,37 +35,6 @@ static jmethodID setSensorsEnabledMID = nullptr;
 static jmethodID setServiceStateMID = nullptr;
 static jmethodID updateNotificationMID = nullptr;
 static jmethodID extractAssetsMID = nullptr;
-
-// appMain() parts; MapsApp::baseDir, config, and MapsApp::platform are set up by MapsLib.init(), which runs
-//  before app thread is started
-bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
-{
-  sqlite3_fdvfs_init("fdvfs", 0, NULL);
-  return true;
-}
-
-void appStarted(MapsApp* app)
-{
-  if(MapsApp::prevVersion == 0) {
-    MapsApp::messageBox("Choose folder", "To use an external data folder, enable All Files Access for Ascend"
-        " in Android settings, then choose OK to select a folder.", {"OK", "Cancel"},
-        [=](std::string res){
-          if(res != "OK") { return; }
-          MapsApp::pickFolderDialog([app](const char* path){
-            PLATFORM_LOG("Selected data folder: %s\n", path);
-            if(!FSPath(path, ".nomedia").exists("wb")) {
-              MapsApp::messageBox("Error", "Unable to write to selected folder - All Files Access not enabled?", {"OK"});
-              MapsApp::config["prev_version"] = 0;  // try again when reopened
-              return;
-            }
-            MapsApp::config["base_directory"] = path;
-            app->saveConfig();
-            MapsApp::messageBox("Reopen", "Please reopen the application to use new data folder.", {"OK"});
-                //[](std::string){ runApplication = false; });  -- just freezes app w/o exiting
-          });
-        });
-  }
-}
 
 
 // open file dialog
@@ -88,7 +56,7 @@ void MapsApp::pickFolderDialog(FilePathFn_t callback, bool readonly)
   jniEnv->CallVoidMethod(mapsActivityRef, pickFolderMID, readonly);
 }
 
-// saveFileDialog() (mapsapp.cpp) writes file to temp folder
+// saveFileDialog() (appmain.cpp) writes file to temp folder
 void MapsApp::exportFile(const char* path, const char* mimeType, const char* title)
 {
   JniThreadBinding jniEnv(JniHelpers::getJVM());

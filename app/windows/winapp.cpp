@@ -1,19 +1,12 @@
-// Windows: MapsApp platform hooks, console logging setup, and location (Win32 Location API); platform layer is
-//  ugui/platforms/winmain.cpp, appMain() and desktop (Linux and Windows) parts are in mapsapp.cpp
+// Windows: MapsApp platform hooks and location (Win32 Location API); platform layer is ugui/platforms/winmain.cpp,
+//  appMain() and desktop (Linux and Windows) parts are in appmain.cpp
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include "mapsapp.h"
-#include "windowsPlatform.h"
 #include "ugui/svggui_platform.h"
 #include "util.h"
 #include "log.h"
-
-void desktopInit(bool testMode)
-{
-  winLogToConsole = attachParentConsole();  // printing to old console is slow, but Powershell is fine
-  Tangram::WindowsPlatform::logToConsole = winLogToConsole;
-}
 
 // Win32 location API
 // It seems Win32 Sensor API may not work for GPS on Windows 10+; code removed 22 March 2026
@@ -100,7 +93,7 @@ public:
 
 static LocationEvents* locEvents = nullptr;
 
-// Location API is set up on first call (app thread, from MapsApp::createGUI())
+// Location API is set up on first call (app thread, from MapsApp::start())
 void MapsApp::setSensorsEnabled(int sensors)
 {
   bool enabled = sensors != 0;  // no barometer on Windows
