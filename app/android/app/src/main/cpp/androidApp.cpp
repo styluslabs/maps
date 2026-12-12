@@ -8,6 +8,7 @@
 #include <fcntl.h>
 
 #include "mapsapp.h"
+#include "util.h"
 #include "mapsearch.h"
 #include "mapsgui.h"
 #include "tracks.h"

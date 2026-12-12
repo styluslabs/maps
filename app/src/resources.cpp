@@ -1,7 +1,6 @@
 #include "resources.h"
 #include <fstream>
 #include "mapsapp.h"
-#include "tangram.h"
 #include "scene/scene.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"

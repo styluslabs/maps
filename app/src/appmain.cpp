@@ -4,8 +4,6 @@
 //  hooks in app/<platform>/
 #include "mapsapp.h"
 #include "automation.h"
-#include "mapsources.h"
-#include "plugins.h"
 #include "util.h"
 #include "ugui/svggui.h"
 #include "ugui/svggui_platform.h"

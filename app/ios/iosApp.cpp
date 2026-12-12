@@ -3,6 +3,7 @@
 #include "iosApp.h"
 #include "ugui/platforms/iosApp.h"
 #include "mapsapp.h"
+#include "util.h"
 #include "tracks.h"
 #include "ugui/svggui.h"
 #include "ulib/fileutil.h"

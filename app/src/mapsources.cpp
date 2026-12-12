@@ -4,13 +4,11 @@
 #include "util.h"
 #include "scene/scene.h"
 #include "style/style.h"  // for making uniforms avail as GUI variables
-#include "data/mbtilesDataSource.h"
 #include "data/networkDataSource.h"
 #include "util/yamlUtil.h"
 #include "scene/lights.h"
 
 #include "usvg/svgpainter.h"
-#include "usvg/svgparser.h"
 #include "ugui/svggui.h"
 #include "ugui/widgets.h"
 #include "ugui/textedit.h"

@@ -25,7 +25,6 @@
 #include "scene/filters.h"
 #include "scene/styleContext.h"
 #include "data/tileData.h"
-#include "data/propertyItem.h"
 #include "tile/tileID.h"
 #include "util/imageLoader.h"
 #include "util/zlibHelper.h"

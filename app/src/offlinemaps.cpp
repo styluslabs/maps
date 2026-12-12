@@ -4,6 +4,7 @@
 #include "mapsearch.h"
 #include "mapsources.h"
 #include "util.h"
+#include "ulib/threadutil.h"
 #include <deque>
 // "private" headers
 #include "scene/scene.h"

@@ -1,4 +1,5 @@
 #include "util.h"
+#include <algorithm>
 #include "tangram.h"
 #include "scene/scene.h"
 #include "sqlite3/sqlite3.h"
@@ -344,4 +345,33 @@ void MarkerGroup::createMarker(LngLat pos, OnPickedFn cb, Properties&& props, in
     res.props.setValue(item.key, item.value);
   res.props.set("priority", places.size()-1);  //id < 0 ? places.size()-1 : id);
   createMapMarker(res);
+}
+
+std::string PlatformFile::sqliteFileURI(std::string path, const char* params)
+{
+  std::string uri = "file://";
+#ifdef _WIN32
+  std::replace(path.begin(), path.end(), '\\', '/');
+  // drive letter path (C:/...) needs leading '/' so it isn't parsed as URI authority
+  if(path.size() >= 2 && path[1] == ':') uri.push_back('/');
+#endif
+  for(char c : path) {
+    // '?' and '#' would end path; '%' would be decoded; quote would end SQL string literal
+    if(c == '%' || c == '?' || c == '#' || c == '\'') { uri += fstring("%%%02X", (unsigned char)c); }
+    else uri.push_back(c);
+  }
+  if(params && params[0]) { uri.push_back('?'); uri += params; }
+  return uri;
+}
+
+std::vector<char> PathFile::readAll() const
+{
+  std::vector<char> buff;
+  readFile(&buff, mPath.c_str());
+  return buff;
+}
+
+std::unique_ptr<PlatformFile> PlatformFile::fromPath(const std::string& path)
+{
+  return std::make_unique<PathFile>(path);
 }

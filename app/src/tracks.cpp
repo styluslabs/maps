@@ -5,10 +5,8 @@
 #include "mapwidgets.h"
 #include "plugins.h"
 #include "mapsearch.h"
-#include "bookmarks.h"
 #include "trackplot.h"
 #include "routeeditor.h"
-#include "offlinerouter.h"
 #include "touchhandler.h"
 
 #include "gaml/src/yaml.h"

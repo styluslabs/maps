@@ -53,6 +53,33 @@ struct sqlite3_value;
 extern LngLat searchRankOrigin;
 void udf_osmSearchRank(sqlite3_context* context, int argc, sqlite3_value** argv);
 
+class PlatformFile
+{
+public:
+  PlatformFile() {}
+  PlatformFile(const PlatformFile& other) = delete;
+  virtual ~PlatformFile() {}
+  virtual std::string sqliteURI() const = 0;
+  virtual std::string fsPath() const = 0;
+  virtual std::vector<char> readAll() const = 0;
+  // build SQLite URI for local file path (escapes special chars, handles Windows paths); result is safe to
+  //  use inside single-quoted SQL string literal
+  static std::string sqliteFileURI(std::string path, const char* params = "mode=ro");
+  // file w/ local file system path (desktop file dialogs, dropped files)
+  static std::unique_ptr<PlatformFile> fromPath(const std::string& path);
+};
+
+// file w/ local file system path
+class PathFile : public PlatformFile
+{
+public:
+  std::string mPath;
+  PathFile(std::string _path) : mPath(_path) {}
+  std::string fsPath() const override { return mPath; }
+  std::string sqliteURI() const override { return sqliteFileURI(mPath); }
+  std::vector<char> readAll() const override;
+};
+
 class MarkerGroup
 {
 public:

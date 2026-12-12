@@ -4,13 +4,10 @@
 #include "scene/scene.h"
 #include "data/tileSource.h"
 #include "util/mapProjection.h"
-#include "debug/textDisplay.h"
 #include "util.h"
 #include "pugixml.hpp"
-#include <sys/stat.h>
 #include <chrono>
 #include <algorithm>
-#include <fstream>
 #include <mutex>
 // for elevation
 #include "util/elevationManager.h"
@@ -27,9 +24,6 @@
 #include "plugins.h"
 
 #include "ugui/svggui.h"
-#include "ugui/widgets.h"
-#include "ugui/textedit.h"
-#include "usvg/svgpainter.h"
 #include "usvg/svgparser.h"
 #include "nanovg_gl_utils.h"
 #include "nanovg_sw_utils.h"
@@ -921,36 +915,6 @@ SvgNode* MapsApp::uiIcon(const char* id)
 {
   return ::uiIcon(id);
 }
-
-std::string PlatformFile::sqliteFileURI(std::string path, const char* params)
-{
-  std::string uri = "file://";
-#ifdef _WIN32
-  std::replace(path.begin(), path.end(), '\\', '/');
-  // drive letter path (C:/...) needs leading '/' so it isn't parsed as URI authority
-  if(path.size() >= 2 && path[1] == ':') uri.push_back('/');
-#endif
-  for(char c : path) {
-    // '?' and '#' would end path; '%' would be decoded; quote would end SQL string literal
-    if(c == '%' || c == '?' || c == '#' || c == '\'') { uri += fstring("%%%02X", (unsigned char)c); }
-    else uri.push_back(c);
-  }
-  if(params && params[0]) { uri.push_back('?'); uri += params; }
-  return uri;
-}
-
-std::vector<char> PathFile::readAll() const
-{
-  std::vector<char> buff;
-  readFile(&buff, mPath.c_str());
-  return buff;
-}
-
-std::unique_ptr<PlatformFile> PlatformFile::fromPath(const std::string& path)
-{
-  return std::make_unique<PathFile>(path);
-}
-
 
 void MapsApp::onFileDropped(std::unique_ptr<PlatformFile> file)
 {
