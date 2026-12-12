@@ -1103,6 +1103,15 @@ void MapsGui::addDebugMenus(Menu* overflowMenu)
     };
     appDebugMenu->addItem(offlineCb);
 
+    // experimental label placement: zoom-in incumbency and no ghost boxes (LabelManager)
+    Button* stableLabelsCb = createCheckBoxMenuItem("Stable labels");
+    stableLabelsCb->onClicked = [=](){
+      stableLabelsCb->setChecked(!stableLabelsCb->isChecked());
+      setDebugFlag(Tangram::DebugFlags::stable_labels, stableLabelsCb->isChecked());
+      MapsApp::platform->requestRender();
+    };
+    appDebugMenu->addItem(stableLabelsCb);
+
     if(MapsApp::devHooks) {
       Button* holdTilesCb = createCheckBoxMenuItem("Step tile loading");
       holdTilesCb->onClicked = [=](){

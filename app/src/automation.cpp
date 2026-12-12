@@ -717,10 +717,10 @@ void MapAutomation::addCommands()
   });
 
   d->addCommand("debug", "debug <flag> on|off - Tangram debug flag: freeze_tiles, proxy_colors, tile_bounds,"
-      " labels, tangram_infos, draw_all_labels, tangram_stats, selection_buffer, depth_buffer",
+      " labels, tangram_infos, draw_all_labels, tangram_stats, selection_buffer, depth_buffer, stable_labels",
       [=](const Args& args, std::string& status, std::string& out) {
     static const char* flags[] = {"freeze_tiles", "proxy_colors", "tile_bounds", "labels", "tangram_infos",
-        "draw_all_labels", "tangram_stats", "selection_buffer", "depth_buffer"};
+        "draw_all_labels", "tangram_stats", "selection_buffer", "depth_buffer", "stable_labels"};
     if(args.size() != 3 || (args[2] != "on" && args[2] != "off")) {
       status = "error: wrong arguments";
       return UiDriver::CMD_DONE;
