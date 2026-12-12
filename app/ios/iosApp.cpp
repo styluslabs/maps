@@ -17,13 +17,8 @@ bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
   // documents folder for config, cache, etc.; platform sets working dir to app bundle
   MapsApp::baseDir = FSPath(getenv("HOME"), "Documents/").path;
   MapsApp::loadConfig(FSPath(canonicalPath("./"), "assets/").c_str());
+  MapsApp::platform = Tangram::createiOSPlatform();
   return true;
-}
-
-Platform* appCreatePlatform(SDL_Window* win, float* dpi)
-{
-  SDL_GetDisplayDPI(0, dpi, NULL, NULL);
-  return Tangram::createiOSPlatform();
 }
 
 void appStarted(MapsApp* app)
@@ -32,8 +27,6 @@ void appStarted(MapsApp* app)
   iosPlatform_excludeFromBackup("cache");
   iosPlatform_excludeFromBackup("fts1.sqlite");
 }
-
-void appFrameDone(MapsApp* app, bool frameDrawn) {}
 
 // callbacks from UIKit run on the main thread (the app thread) inside platformProcessEvents(), so queue them
 //  to run after it returns, as the platform layer does for events
@@ -112,22 +105,22 @@ void iosApp_filePicked(const char* path, const char* url)
 void iosApp_updateLocation(double time, double lat, double lng, float poserr,
     double alt, float alterr, float dir, float direrr, float spd, float spderr)
 {
-  MapsApp::queueFromPlatform([=](){
+  platformRunOnAppThread([=](){
     MapsApp::inst->updateLocation(Location{time, lat, lng, poserr, alt, alterr, dir, direrr, spd, spderr});
   });
 }
 
 void iosApp_updatePressure(double time, float hPa)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
+  platformRunOnAppThread([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
 }
 
 void iosApp_updateSteps(double time, int nsteps)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
+  platformRunOnAppThread([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
 }
 
 void iosApp_updateOrientation(double time, float azimuth, float pitch, float roll)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->updateOrientation(time, azimuth, pitch, roll); });
+  platformRunOnAppThread([=](){ MapsApp::inst->updateOrientation(time, azimuth, pitch, roll); });
 }

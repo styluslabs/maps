@@ -41,13 +41,11 @@
 #include "ulib/utrace.h"
 
 #if PLATFORM_DESKTOP
-#include "usvg/svgwriter.h"
 #include "util/yamlPath.h"
 #include "nfd.h"
 #include "urlClient.h"
 #include <climits>  // INT_MIN
 #if PLATFORM_WIN
-#include "platform_gl.h"  // gladLoadGL()
 #include "windowsPlatform.h"
 #else
 #include <malloc.h>  // malloc_trim()
@@ -76,7 +74,6 @@ bool MapsApp::noDraw = false;
 bool MapsApp::drawNextFrame = false;
 bool MapsApp::simulateTouch = false;
 bool MapsApp::lowPowerMode = false;
-ThreadSafeQueue< std::function<void()> > MapsApp::taskQueue;
 std::thread::id MapsApp::mainThreadId;
 
 std::string MapsApp::versionStr = PPVALUE_TO_STRING(MAPS_GIT_REV) + std::string("; ") + PPVALUE_TO_STRING(MAPS_GIT_DATE);
@@ -124,14 +121,6 @@ void MapsApp::runOnMainThread(std::function<void()> fn)
   //  Android while recording track)
   else
     platformRunOnAppThread(std::move(fn));
-}
-
-void MapsApp::queueFromPlatform(std::function<void()> fn)
-{
-  platformRunOnAppThread([fn=std::move(fn)]() mutable {
-    if(inst) { fn(); }
-    else { taskQueue.push_back(std::move(fn)); }
-  });
 }
 
 #define SVGGUI_UTIL_IMPLEMENTATION
@@ -940,9 +929,13 @@ std::string MapsApp::distKmToStr(double dist, int prec, int sigdig)
 void MapsApp::messageBox(std::string title, std::string message,
     std::vector<std::string> buttons, std::function<void(std::string)> callback)
 {
-  // before GUI is created, show w/ first frame
+  // before GUI is created (e.g. config error), show once main loop starts (platform doesn't run queued tasks
+  //  before then); not requeued if there's still no GUI, since requeuing from a task would loop forever
   if(!gui || gui->windows.empty()) {
-    taskQueue.push_back([=](){ messageBox(title, message, buttons, callback); });
+    platformRunOnAppThread([=](){
+      if(gui && !gui->windows.empty()) { ::messageBox(gui, title, message, buttons, callback); }
+      else { LOGE("messageBox: no GUI for %s: %s", title.c_str(), message.c_str()); }
+    });
     return;
   }
   ::messageBox(gui, title, message, buttons, callback);
@@ -1205,10 +1198,6 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
 {
   using Tangram::FrameInfo;
 
-  std::function<void()> queuedFn;
-  while(taskQueue.pop_front(queuedFn))
-    queuedFn();
-
   if(!runApplication || appSuspended) return false;
 
   if(glNeedsInit) {
@@ -1384,7 +1373,6 @@ static void appEventHandler(SDL_Event* event)
 void desktopInit(bool testMode);
 
 static std::string automationPath;
-static std::function<void()> afterFrameFn;
 
 // MapsApp platform hooks not used on desktop
 void MapsApp::setServiceState(int state, float intervalSec, float minDist) {}
@@ -1454,32 +1442,18 @@ bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
   int swapint = MapsApp::cfg()["gl_swap_interval"].as<int>(INT_MIN);
   if(swapint) { cfg.flags |= PlatformConfig::GL_VSYNC; }
   cfg.swapInterval = swapint == INT_MIN ? 0 : swapint;
-  return true;
-}
 
-Platform* appCreatePlatform(SDL_Window* win, float* dpi)
-{
   // file dialog setup
   if(NFD_Init() != NFD_OKAY)
     LOGE("NFD_Init error: %s", NFD_GetError());
-#if PLATFORM_WIN
-  // platform creates GL context, but app must load GL fns
-  if(!gladLoadGL()) {
-    platformMessageBox("Error", "Unable to load OpenGL functions.");
-    return NULL;
-  }
-#endif
-  // DPI: ignore physical size of screen - larger screen is typically further away
-  SDL_Rect dispBounds = {0, 0, 0, 0};
-  SDL_GetDisplayBounds(SDL_GetWindowDisplayIndex(win), &dispBounds);
-  *dpi = dispBounds.w > 0 ? std::max(dispBounds.w, dispBounds.h)/12.0f : 160;
   Tangram::UrlClient::Options urlOptions;
   urlOptions.maxHttpVersion = MapsApp::cfg()["storage"]["http_version"].as<uint32_t>(urlOptions.maxHttpVersion);
 #if PLATFORM_WIN
-  return new Tangram::WindowsPlatform(urlOptions);
+  MapsApp::platform = new Tangram::WindowsPlatform(urlOptions);
 #else
-  return new Tangram::LinuxPlatform(urlOptions);
+  MapsApp::platform = new Tangram::LinuxPlatform(urlOptions);
 #endif
+  return true;
 }
 
 void appStarted(MapsApp* app)
@@ -1508,15 +1482,12 @@ void appStarted(MapsApp* app)
           MapsApp::gui->pushUserEvent(SvgGui::KEYBOARD_HIDDEN, 0);  // can't use a menu item for this obviously
         else if(event->key.keysym.mod & KMOD_CTRL)
           SvgGui::debugDirty = !SvgGui::debugDirty;
-        else if((event->key.keysym.mod & KMOD_SHIFT) && MapsApp::devHooks) {  // dev builds (automation.cpp)
-          // after next frame (front buffer)
-          afterFrameFn = [](){
-            MapsApp::devHooks->screenshot((std::to_string(mSecSinceEpoch()/1000) + ".png").c_str(), 0, 0, 0, 0, true);
-          };
-          MapsApp::platform->requestRender();
-        }
+        else if(!MapsApp::devHooks)  // screenshot and layout SVG only in dev builds (automation.cpp)
+          return false;
+        else if(event->key.keysym.mod & KMOD_SHIFT)
+          MapsApp::devHooks->screenshotNextFrame(std::to_string(mSecSinceEpoch()/1000) + ".png");
         else
-          SvgGui::debugLayout = true;
+          MapsApp::devHooks->layoutSvgNextFrame("debug_layout.svg");
       }
       else
         return false;
@@ -1535,22 +1506,6 @@ void appStarted(MapsApp* app)
 #endif
   app->updateGpsStatus(10, 10);  // turn location marker blue
   if(!automationPath.empty()) { MapsApp::devHooks->startAutomation(automationPath); }
-}
-
-void appFrameDone(MapsApp* app, bool frameDrawn)
-{
-  if(afterFrameFn) {
-    afterFrameFn();
-    afterFrameFn = {};
-  }
-  if(SvgGui::debugLayout) {
-    FileStream strm("debug_layout.svg", "wb");
-    SvgWriter::DEBUG_CSS_STYLE = true;
-    SvgWriter::save(app->win->modalOrSelf()->documentNode(), strm);
-    SvgWriter::DEBUG_CSS_STYLE = false;
-    PLATFORM_LOG("Post-layout SVG written to debug_layout.svg\n");
-    SvgGui::debugLayout = false;
-  }
 }
 
 // file dialogs
@@ -1614,12 +1569,10 @@ int appMain(int argc, char* argv[])
     if(platformWin) { platformShutdown(); }
     return -1;
   }
+  // DPI (nominal on desktop, see SDL_GetDisplayDPI() in ugui platform layers)
   float dpi = 0;
-  MapsApp::platform = appCreatePlatform(platformWin, &dpi);
-  if(!MapsApp::platform) {
-    platformShutdown();
-    return -1;
-  }
+  if(SDL_GetDisplayDPI(SDL_GetWindowDisplayIndex(platformWin), &dpi, NULL, NULL) != 0 || dpi <= 0)
+    dpi = 160;
 
   // offscreen worker for 3D terrain
   if(platformCfg.flags & PlatformConfig::GL_SHARED_CTX) {
@@ -1651,7 +1604,6 @@ int appMain(int argc, char* argv[])
       MapsApp::devHooks->poll(frameDrawn);
     if(frameDrawn && !skipSwap)
       platformPresent();
-    appFrameDone(app, frameDrawn);
   }
   if(MapsApp::devHooks)
     MapsApp::devHooks->shutdown();

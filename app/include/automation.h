@@ -16,9 +16,11 @@ public:
   virtual bool startAutomation(const std::string& path) = 0;
   // call after each iteration of main loop
   virtual void poll(bool frameDrawn) = 0;
-  // save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap) or
-  //  front buffer (after swap)
-  virtual bool screenshot(const char* path, int x, int y, int w, int h, bool front) = 0;
+  // save next frame as PNG (requests a frame)
+  virtual void screenshotNextFrame(const std::string& path) = 0;
+  // save top window's SVG after next layout, w/ layout:ltwh attributes (full layout w/ SvgGui::debugLayout; see
+  //  UiDriver::saveLayoutSvg())
+  virtual void layoutSvgNextFrame(const std::string& path) = 0;
   // "Step tile loading": hold tiles that become ready; show next held tile (false if not holding)
   virtual void holdTiles(bool hold) = 0;
   virtual bool releaseTile() = 0;

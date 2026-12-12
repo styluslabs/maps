@@ -52,8 +52,7 @@ MODULE_SOURCES += \
   tangram-es/platforms/common/platform_gl.cpp \
   tangram-es/platforms/common/urlClient.cpp \
   deps/nfd/src/nfd_win.cpp \
-  deps/nanovgXC/glad/glad.c \
-  deps/nanovgXC/glad/glad_wgl.c
+  deps/nanovgXC/glad/glad.c
 
 MODULE_INC_PUBLIC = deps/nanovgXC tangram-es/platforms/windows/src
 MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps $(CURL_BASE)/include deps/nfd/src/include

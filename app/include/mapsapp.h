@@ -172,9 +172,6 @@ public:
 
   static SvgNode* uiIcon(const char* id);
   static void runOnMainThread(std::function<void()> fn);
-  // for platform callbacks (other threads, or UIKit/COM callbacks inside platformProcessEvents()): run fn on app
-  //  thread after current events are processed; before MapsApp exists, fn is queued to run w/ first frame
-  static void queueFromPlatform(std::function<void()> fn);
   static void messageBox(std::string title, std::string message,
       std::vector<std::string> buttons = {"OK"}, std::function<void(std::string)> callback = {});
   typedef std::function<void(std::unique_ptr<PlatformFile>)> PlatformFileFn_t;
@@ -214,7 +211,6 @@ public:
   static bool metricUnits;
   static bool terrain3D;
   static std::vector<Color> markerColors;
-  static ThreadSafeQueue< std::function<void()> > taskQueue;
   static std::thread::id mainThreadId;
   static bool runApplication;
   // UI automation and other dev features (automation.h), set by automation.cpp (only linked into Linux desktop
@@ -256,9 +252,7 @@ private:
 
 // platform specific parts of appMain(), in app/<platform>/ (Linux and Windows: in mapsapp.cpp)
 struct PlatformConfig;
-// before platformInit(): set up base folder and load config; may set window position and GL swap interval in cfg
+// before platformInit(): set up base folder, load config, and create Tangram platform (MapsApp::platform); may
+//  set window position and GL swap interval in cfg
 bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg);
-// after platformInit(): load GL functions if needed (Windows), create Tangram platform, get display DPI; NULL on error
-Platform* appCreatePlatform(SDL_Window* win, float* dpi);
 void appStarted(MapsApp* app);  // after MapsApp and GUI are created
-void appFrameDone(MapsApp* app, bool frameDrawn);  // after each iteration of main loop

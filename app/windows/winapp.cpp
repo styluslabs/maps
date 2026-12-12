@@ -65,7 +65,7 @@ public:
     pLL->GetAltitudeError(&alterr);
     // COM calls this from message dispatch (STA) inside platformProcessEvents(), so queue for app thread
     Location loc{unixMs/1000.0, lat, lon, float(poserr), alt, float(alterr), 0, 0, 0, 0};
-    MapsApp::queueFromPlatform([loc](){ MapsApp::inst->updateLocation(loc); });
+    platformRunOnAppThread([loc](){ MapsApp::inst->updateLocation(loc); });
     pLL->Release();
     return S_OK;
   }

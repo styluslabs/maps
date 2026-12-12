@@ -1,7 +1,7 @@
 // Android: MapsApp platform hooks and app-specific JNI (com.styluslabs.maps.MapsLib, MapsActivity); platform layer
 //  is ugui/platforms/androidApp.cpp (com.styluslabs.ugui.MainActivity, which MapsActivity extends) and appMain()
 //  is in mapsapp.cpp
-// - calls from Java (UI thread or other threads) are passed to the app thread w/ MapsApp::queueFromPlatform(); app
+// - calls from Java (UI thread or other threads) are passed to the app thread w/ platformRunOnAppThread(); app
 //  thread keeps running while there is no surface (and after activity is destroyed), e.g. for track recording
 #include <jni.h>
 #include <unistd.h>  // readlink
@@ -9,6 +9,7 @@
 
 #include "mapsapp.h"
 #include "mapsearch.h"
+#include "mapsgui.h"
 #include "tracks.h"
 #include "gaml/src/yaml.h"
 #include "AndroidPlatform.h"
@@ -36,21 +37,12 @@ static jmethodID setServiceStateMID = nullptr;
 static jmethodID updateNotificationMID = nullptr;
 static jmethodID extractAssetsMID = nullptr;
 
-// geo: URI received before first frame is drawn; searched for after first frame (app thread only)
-static std::string androidInitialQuery;
-
 // appMain() parts; MapsApp::baseDir, config, and MapsApp::platform are set up by MapsLib.init(), which runs
 //  before app thread is started
 bool appInitConfig(int argc, char* argv[], PlatformConfig& cfg)
 {
   sqlite3_fdvfs_init("fdvfs", 0, NULL);
   return true;
-}
-
-Platform* appCreatePlatform(SDL_Window* win, float* dpi)
-{
-  SDL_GetDisplayDPI(0, dpi, NULL, NULL);
-  return MapsApp::platform;
 }
 
 void appStarted(MapsApp* app)
@@ -73,15 +65,6 @@ void appStarted(MapsApp* app)
                 //[](std::string){ runApplication = false; });  -- just freezes app w/o exiting
           });
         });
-  }
-}
-
-void appFrameDone(MapsApp* app, bool frameDrawn)
-{
-  // app not fully initialized until after first frame
-  if(frameDrawn && !androidInitialQuery.empty()) {
-    app->mapsSearch->doSearch(androidInitialQuery);
-    androidInitialQuery.clear();
   }
 }
 
@@ -185,20 +168,20 @@ JNI_FN(init)(JNIEnv* env, jclass, jobject mapsActivity, jobject assetManager, js
   MapsApp::platform = new AndroidPlatform(env, mapsActivity, assetManager);
 }
 
-// calls before MapsApp is created (e.g. from onCreate/onResume while platformInit() waits for surface) are queued
-//  by MapsApp::queueFromPlatform() to run with first frame
+// calls before MapsApp is created (e.g. from onCreate/onResume before app thread starts) are run once app's main
+//  loop starts, so MapsApp::inst is always valid in queued tasks
 
 JNI_FN(onTrimMemory)(JNIEnv* env, jclass, jint level)
 {
   // ComponentCallbacks2: TRIM_MEMORY_UI_HIDDEN = 20, TRIM_MEMORY_BACKGROUND = 40, TRIM_MEMORY_COMPLETE = 80
   //  (onLowMemory()); RUNNING_* levels < 20 are deprecated and not sent since API 34
   if(level < 20) { return; }
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->onLowMemory(level >= 80); });
+  platformRunOnAppThread([=](){ MapsApp::inst->onLowMemory(level >= 80); });
 }
 
 JNI_FN(onLowPower)(JNIEnv* env, jclass, jint state)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->onLowPower(state); });
+  platformRunOnAppThread([=](){ MapsApp::inst->onLowPower(state); });
 }
 
 JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstring err, jint httpStatus)
@@ -209,7 +192,7 @@ JNI_FN(onUrlComplete)(JNIEnv* env, jclass, jlong handle, jbyteArray data, jstrin
 JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat, double lng, float poserr,
     double alt, float alterr, float dir, float direrr, float spd, float spderr)
 {
-  MapsApp::queueFromPlatform([=](){
+  platformRunOnAppThread([=](){
     MapsApp* app = MapsApp::inst;
     // provider: 1 = gps, 2 = fused; x -1 if no GPS fix; if we have GPS fix, discard either fused or GPS locs
     if(app->cfg()["use_fused_location"].as<bool>(false) ? provider == 1 : provider == 2) { return; }
@@ -219,7 +202,7 @@ JNI_FN(updateLocation)(JNIEnv* env, jclass, jint provider, long time, double lat
 
 JNI_FN(updateOrientation)(JNIEnv* env, jclass, jlong nsec, jfloat azimuth, jfloat pitch, jfloat roll)
 {
-  MapsApp::queueFromPlatform([=](){
+  platformRunOnAppThread([=](){
     MapsApp::inst->updateOrientation(nsec/1.0E9, azimuth*180/M_PI, pitch*180/M_PI, roll*180/M_PI);
   });
 }
@@ -227,29 +210,32 @@ JNI_FN(updateOrientation)(JNIEnv* env, jclass, jlong nsec, jfloat azimuth, jfloa
 // time in seconds since epoch; pressure in hPa
 JNI_FN(updatePressure)(JNIEnv* env, jclass, jdouble time, jfloat hPa)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
+  platformRunOnAppThread([=](){ MapsApp::inst->mapsTracks->updatePressure(time, hPa); });
 }
 
 JNI_FN(updateSteps)(JNIEnv* env, jclass, jdouble time, jint nsteps)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
+  platformRunOnAppThread([=](){ MapsApp::inst->mapsTracks->updateSteps(time, nsteps); });
 }
 
 JNI_FN(updateGpsStatus)(JNIEnv* env, jclass, int satsVisible, int satsUsed)
 {
-  MapsApp::queueFromPlatform([=](){ MapsApp::inst->updateGpsStatus(satsVisible, satsUsed); });
+  platformRunOnAppThread([=](){ MapsApp::inst->updateGpsStatus(satsVisible, satsUsed); });
 }
 
 JNI_FN(handleUri)(JNIEnv* env, jclass, jstring juri)
 {
   std::string uri = JniHelpers::stringFromJavaString(env, juri);
   if(!StringRef(uri).startsWith("geo:")) { return; }
+  // tasks run only in main loop, so MapsApp exists; doSearch() needs window layout (MapsGui::setWindowLayout())
+  //  and map viewport, set up by first drawFrame(), so poll w/ timer until then (e.g. for app started w/ URI)
   platformRunOnAppThread([uri](){
-    // app not fully initialized until after first frame
-    if(MapsApp::inst && androidInitialQuery.empty() && MapsApp::inst->mapsSearch)
-      MapsApp::inst->mapsSearch->doSearch(uri);
-    else
-      androidInitialQuery = uri;
+    MapsApp* app = MapsApp::inst;
+    app->gui->setTimer(1, app->win.get(), [app, uri](){
+      if(!app->ui->currLayout) { return 100; }
+      app->mapsSearch->doSearch(uri);
+      return 0;
+    });
   });
 }
 
@@ -309,7 +295,7 @@ JNI_FN(openFileDesc)(JNIEnv* env, jclass, jint request, jstring jfilename, jint 
     else if((request == ID_READ_FOLDER || request == ID_WRITE_FOLDER) && pickFolderCallback)
       platformRunOnAppThread([s, cb=std::move(pickFolderCallback)](){ cb(s.c_str()); });
     else if(request == DROPPED) {
-      MapsApp::queueFromPlatform([s, jfd](){ MapsApp::inst->onFileDropped(std::make_unique<AndroidFile>(s, jfd)); });
+      platformRunOnAppThread([s, jfd](){ MapsApp::inst->onFileDropped(std::make_unique<AndroidFile>(s, jfd)); });
     }
   }
   openFileCallback = {};  // clear

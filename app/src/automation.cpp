@@ -50,9 +50,10 @@
 extern PlatformWindow* platformWin;  // in mapsapp.cpp
 
 // spent more time trying to get xwd, maim, scrot, etc. working than it took to write this
-// save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer (before swap; used by
-//  automation) or front buffer (after swap; not supported by all drivers, e.g. black image w/ Xvfb + llvmpipe)
-static bool screenshotPng(const char* path, int x, int y, int w, int h, bool front = false)
+// save frame (or region w/ top left x, y; w <= 0 for whole window) as PNG from back buffer, i.e., after frame is
+//  drawn and before swap (reading front buffer after swap is not supported by all drivers, e.g. black image w/
+//  Xvfb + llvmpipe)
+static bool screenshotPng(const char* path, int x, int y, int w, int h)
 {
   int winw = 0, winh = 0;
   SDL_GetWindowSize(platformWin, &winw, &winh);
@@ -63,11 +64,9 @@ static bool screenshotPng(const char* path, int x, int y, int w, int h, bool fro
   GLint prevReadFB = 0;
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFB);
   Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-  // reading front buffer gets MSAA resolve ... in general reading front buffer not guaranteed to work
-  glReadBuffer(front ? GL_FRONT : GL_BACK);
+  glReadBuffer(GL_BACK);
   // GL_RGB, not GL_RGBA (alpha channel not allowed in screenshots)
   glReadPixels(x, winh - y - h, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-  glReadBuffer(GL_BACK);
   Tangram::GL::bindFramebuffer(GL_READ_FRAMEBUFFER, prevReadFB);
   stbi_flip_vertically_on_write(1);
   bool ok = stbi_write_png(path, w, h, 3, pixels.data(), stride) != 0;
@@ -1027,10 +1026,27 @@ public:
       ::startAutomation(pendingPath);
       pendingStart = false;
     }
+    // requests are made from event handlers, i.e., before the layout and frame of this main loop iteration
+    if(!pendingLayoutSvg.empty()) {
+      UiDriver::saveLayoutSvg(MapsApp::inst->win->modalOrSelf(), pendingLayoutSvg.c_str());
+      SvgGui::debugLayout = false;
+      pendingLayoutSvg.clear();
+    }
+    if(frameDrawn && !pendingScreenshot.empty()) {
+      screenshotPng(pendingScreenshot.c_str(), 0, 0, 0, 0);
+      pendingScreenshot.clear();
+    }
     if(automation) { automation->poll(frameDrawn); }
   }
-  bool screenshot(const char* path, int x, int y, int w, int h, bool front) override {
-    return screenshotPng(path, x, y, w, h, front);
+  void screenshotNextFrame(const std::string& path) override {
+    pendingScreenshot = path;
+    MapsApp::drawNextFrame = true;  // w/ draw off
+    MapsApp::platform->requestRender();
+  }
+  void layoutSvgNextFrame(const std::string& path) override {
+    pendingLayoutSvg = path;
+    SvgGui::debugLayout = true;  // full layout w/ layout:ltwh attributes
+    MapsApp::platform->requestRender();
   }
   void holdTiles(bool hold) override { setHoldTiles(hold); }
   bool releaseTile() override { return holdingTiles && (releaseTiles(1), true); }
@@ -1038,6 +1054,9 @@ public:
     std::lock_guard<std::mutex> lock(threadsMutex);
     threadsStopped = true;
   }
+private:
+  std::string pendingScreenshot;
+  std::string pendingLayoutSvg;
 } appDevHooks;
 
 static struct AutomationInit {
