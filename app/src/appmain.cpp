@@ -349,8 +349,8 @@ int appMain(int argc, char* argv[])
   appStarted(app);
 
   // main loop
-  // Windows: don't wait for events if continuous rendering is needed (e.g. animated styles)
-  while(MapsApp::runApplication && platformProcessEvents(!PLATFORM_WIN || !app->needsRender())) {
+  // continuous rendering (animated styles): mapUpdate() requests render, which wakes event loop
+  while(MapsApp::runApplication && platformProcessEvents(true)) {
     int fbWidth = 0, fbHeight = 0;
     SDL_GetWindowSize(platformWin, &fbWidth, &fbHeight);
     bool skipSwap = MapsApp::noDraw && !MapsApp::drawNextFrame;  // drawFrame() clears drawNextFrame

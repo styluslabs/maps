@@ -93,7 +93,6 @@ public:
 
   void loadSceneFile(bool async = true, bool setPosition = false);
   void setTerrain3D(bool enable);
-  bool needsRender() const { return map->getPlatform().isContinuousRendering(); }
   void getMapBounds(LngLat& lngLatMin, LngLat& lngLatMax);
   Rect getMapViewport();
   Point lngLatToScreenPoint(LngLat lngLat);

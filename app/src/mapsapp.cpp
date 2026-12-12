@@ -439,7 +439,8 @@ void MapsApp::mapUpdate(double time)
   mapState = map->update(time - lastFrameTime);
   lastFrameTime = time;
   //LOG("MapState: %X", mapState.flags);
-  if(dragpan || mapState.isAnimating())  // !mapState.viewComplete() - TileWorker requests rendering when new tiles ready
+  // continuous rendering: animated style drawn in last frame
+  if(dragpan || mapState.isAnimating() || platform->isContinuousRendering())  // !mapState.viewComplete() - TileWorker requests rendering when new tiles ready
     platform->requestRender();
   if(!mapState.isAnimating()) {
     flyingToCurrLoc = false;
