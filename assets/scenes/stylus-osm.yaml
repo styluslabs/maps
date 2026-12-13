@@ -209,7 +209,11 @@ global:
         function() { return global.show_name_en && feature.name_en && feature.name ? feature.name_en + "\n" + feature.name : feature.name; }
 
     # refs: https://pe.usps.com/text/pub28/28apc_002.htm
-    road_name_abbrev: { "Avenue": "Ave.", "Street": "St.", "Road": "Rd.", "Boulevard": "Blvd.", "Drive": "Dr.", "Lane": "Ln.", "Expressway": "Expy.", "Parkway": "Pkwy.", "Highway": "Hwy.", "Freeway": "Fwy.", "Terrace": "Ter.", "Court": "Ct.", "Circle": "Cir.", "North": "N", "South": "S", "East": "E", "West": "W", "Northeast": "NE", "Northwest": "NW", "Southeast": "SE", "Southwest": "SW" }
+    road_name_abbrev: {
+        "Avenue": "Ave.", "Street": "St.", "Road": "Rd.", "Boulevard": "Blvd.", "Drive": "Dr.", "Lane": "Ln.",
+        "Expressway": "Expy.", "Parkway": "Pkwy.", "Highway": "Hwy.", "Freeway": "Fwy.", "Terrace": "Ter.",
+        "Court": "Ct.", "Circle": "Cir.", "North": "N", "South": "S", "East": "E", "West": "W", "Northeast": "NE",
+        "Northwest": "NW", "Southeast": "SE", "Southwest": "SW" }
     # note the native function tag
     road_name_abbrev_fn: |
         function() /*@road_name_abbrev*/ {
@@ -281,7 +285,16 @@ global:
                 //return (global.priority.place[feature.place] || 140) + 100.0/(100 + (feature.population || 1));
             }
 
-    poi_priority: { "heritage": 300, "viewpoint": 310, "campground": 310, "trailhead": 310, "information": 990, "parking": 1020, "toilet": 320, "drinking_water": 320, "marina": 410, "ranger_station": 400, "artwork": 420, "museum": 350, "theme_park": 400, "attraction": 420, "university": 330, "school": 520, "library": 410, "theatre": 410, "religious": 1010, "shop": 1010, "bike_shop": 1010, "pharmacy": 1010, "fuel": 1010, "grocery": 380, "convenience": 510, "liquor": 1010, "clothes": 1010, "hardware": 1010, "gym": 1010, "bank": 1010, "dentist": 1010, "auto_repair": 1010, "laundry": 1010, "scissor": 1010, "post_office": 1000, "restaurant": 430, "cafe": 440, "bar": 440, "bakery": 440, "hospital": 1010, "doctor": 1010, "hotel": 1010, "tree": 200, "golf": 210, "christian": 900, "muslim": 900, "buddhist": 900, "hindu": 900, "shinto": 900, "jewish": 900, "ruins": 410, "stadium": 400, "default": 1010 }
+    poi_priority: {
+        "heritage": 300, "viewpoint": 310, "campground": 310, "trailhead": 310, "information": 990, "parking": 1020,
+        "toilet": 320, "drinking_water": 320, "marina": 410, "ranger_station": 400, "artwork": 420, "museum": 350,
+        "theme_park": 400, "attraction": 420, "university": 330, "school": 520, "library": 410, "theatre": 410,
+        "religious": 1010, "shop": 1010, "bike_shop": 1010, "pharmacy": 1010, "fuel": 1010, "grocery": 380,
+        "convenience": 510, "liquor": 1010, "clothes": 1010, "hardware": 1010, "gym": 1010, "bank": 1010,
+        "dentist": 1010, "auto_repair": 1010, "laundry": 1010, "scissor": 1010, "post_office": 1000, "restaurant": 430,
+        "cafe": 440, "bar": 440, "bakery": 440, "hospital": 1010, "doctor": 1010, "hotel": 1010, "tree": 200,
+        "golf": 210, "christian": 900, "muslim": 900, "buddhist": 900, "hindu": 900, "shinto": 900, "jewish": 900,
+        "ruins": 410, "stadium": 400, "default": 1010 }
 
     # - use osm_id to provide well-defined ordering so POIs don't get replaced by nearby ones when zooming in
     poi_priority_fn: |
@@ -1544,9 +1557,10 @@ layers:
                     - { boundary: national_park, $zoom: { min: 8 } }
                     - { protect_class: ['1', '1a', '1b', '2', '3', '5'], $zoom: { min: 10 } }
                     - { natural: [glacier], $zoom: { min: 10 } }
-                    - { landuse: [commercial, retail, winter_sports], $zoom: { min: 12 } }
-                    - { landuse: [industrial, military], area: { min: 5000px2 }, $zoom: { min: 10 } }
-                    - { amenity: prison, area: { min: 5000px2 }, $zoom: { min: 12 } }
+                    - { landuse: winter_sports, $zoom: { min: 12 } }
+                    - { landuse: [commercial, retail], area: { min: 6000px2 }, $zoom: { min: 12 } }
+                    - { landuse: [industrial, military], area: { min: 6000px2 }, $zoom: { min: 10 } }
+                    - { amenity: prison, area: { min: 6000px2 }, $zoom: { min: 12 } }
             draw:
                 points: { visible: false }
                 text:
