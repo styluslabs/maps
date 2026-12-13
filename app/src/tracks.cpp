@@ -174,7 +174,7 @@ bool MapsTracks::saveTrack(GpxFile* track)
       track->desc = mode + " | " + trackSummary;
     }
   }
-  SQLiteStmt(app->bkmkDB, "UPDATE tracks SET notes = ? WHERE rowid = ?;").bind(track->desc, track->rowid).exec();
+  app->placesDB.stmt("UPDATE tracks SET notes = ? WHERE rowid = ?;").bind(track->desc, track->rowid).exec();
   return saveGPX(track);
 }
 
@@ -269,7 +269,7 @@ Widget* MapsTracks::createTrackEntry(GpxFile* track)
       showTrack(track, track->visible);
     }
     if(track->rowid >= 0)
-      SQLiteStmt(app->bkmkDB, "UPDATE tracks SET style = ? WHERE rowid = ?;").bind(colorstr, track->rowid).exec();
+      app->placesDB.stmt("UPDATE tracks SET style = ? WHERE rowid = ?;").bind(colorstr, track->rowid).exec();
   };
   container->addWidget(colorBtn);
 
@@ -283,7 +283,7 @@ Widget* MapsTracks::createTrackEntry(GpxFile* track)
     overflowMenu->addItem(track->archived ? "Unarchive" : "Archive", [=](){
       track->archived = !track->archived;
       std::string q2 = fstring("UPDATE tracks SET archived = %d WHERE rowid = ?;", track->archived ? 1 : 0);
-      SQLiteStmt(app->bkmkDB, q2).bind(track->rowid).exec();
+      app->placesDB.stmt(q2).bind(track->rowid).exec();
       if(track->archived) {
         if(track->visible)
           setTrackVisible(track, false);
@@ -300,7 +300,7 @@ Widget* MapsTracks::createTrackEntry(GpxFile* track)
 
     overflowMenu->addItem("Delete", [=](){
       setTrackVisible(track, false);
-      SQLiteStmt(app->bkmkDB, "DELETE FROM tracks WHERE rowid = ?").bind(track->rowid).exec();
+      app->placesDB.stmt("DELETE FROM tracks WHERE rowid = ?").bind(track->rowid).exec();
       // move GPX file to trash and add undelete item
       FSPath fileinfo(track->filename);
       FSPath trashinfo(MapsApp::baseDir, ".trash/" + fileinfo.fileName());
@@ -330,7 +330,7 @@ void MapsTracks::loadTracks(bool archived)
   // order by timestamp for Archived
   const char* query = "SELECT rowid, title, filename, notes, style"  //strftime('%Y-%m-%d', timestamp, 'unixepoch')
       " FROM tracks WHERE archived = ? ORDER BY timestamp;";
-  SQLiteStmt(app->bkmkDB, query).bind(archived).exec(
+  app->placesDB.stmt(query).bind(archived).exec(
       [&](int rowid, std::string title, std::string filename, std::string desc, std::string style) {
     FSPath fileinfo(filename);
     if(!fileinfo.isAbsolute())
@@ -376,7 +376,7 @@ void MapsTracks::populateTrackList()
   }
 
   int narchived = 0;
-  SQLiteStmt(app->bkmkDB, "SELECT COUNT(1) FROM tracks WHERE archived = 1;").onerow(narchived);
+  app->placesDB.stmt("SELECT COUNT(1) FROM tracks WHERE archived = 1;").onerow(narchived);
   Button* item = createListItem(MapsApp::uiIcon("archive"), "Archived",
       narchived == 1 ? "1 track" : fstring("%d tracks", narchived).c_str());
   item->onClicked = [this](){ ui->showPanel(archivedPanel, true);  populateArchived(); };
@@ -782,12 +782,12 @@ void MapsTracks::updateDB(GpxFile* track)
   }
   std::string relpath = FSPath(track->filename).relativeTo(MapsApp::baseDir);
   if(track->rowid < 0) {
-    SQLiteStmt(app->bkmkDB, "INSERT INTO tracks (title, style, filename) VALUES (?,?,?);")
+    app->placesDB.stmt("INSERT INTO tracks (title, style, filename) VALUES (?,?,?);")
         .bind(track->title, track->style, relpath).exec();
-    track->rowid = sqlite3_last_insert_rowid(app->bkmkDB);
+    track->rowid = app->placesDB.lastInsertRowId();
   }
   else
-    SQLiteStmt(app->bkmkDB, "UPDATE tracks SET title = ?, style = ?, filename = ? WHERE rowid = ?;")
+    app->placesDB.stmt("UPDATE tracks SET title = ?, style = ?, filename = ? WHERE rowid = ?;")
         .bind(track->title, track->style, relpath, track->rowid).exec();
   track->loaded = true;
   tracksDirty = true;
@@ -1284,7 +1284,7 @@ void MapsTracks::createTrackListPanel()
 
 Button* MapsTracks::createPanel()
 {
-  DB_exec(app->bkmkDB, "CREATE TABLE IF NOT EXISTS tracks(title TEXT, filename TEXT, style TEXT,"
+  DB_exec(app->placesDB.db, "CREATE TABLE IF NOT EXISTS tracks(title TEXT, filename TEXT, style TEXT,"
       " notes TEXT, timestamp INTEGER DEFAULT (CAST(strftime('%s') AS INTEGER)), archived INTEGER DEFAULT 0);");
 
   minTrackDist = app->config["tracks"]["min_distance"].as<double>(0.5);

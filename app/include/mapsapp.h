@@ -183,7 +183,6 @@ public:
   static YAML::Node config;
   static std::string configFile;
   static SQLiteDB placesDB;
-  static sqlite3* bkmkDB;
   static bool metricUnits;
   static bool terrain3D;
   static std::vector<Color> markerColors;

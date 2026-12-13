@@ -338,7 +338,7 @@ void MapsOffline::shrinkCache(int64_t maxbytes)
     estimate += size;
     dbsources.push_back(std::move(mbtiles));
   }
-  SQLiteStmt(MapsApp::bkmkDB, "SELECT sum(done) FROM offlinemaps;").onerow(offline);  // done = size
+  MapsApp::placesDB.stmt("SELECT sum(done) FROM offlinemaps;").onerow(offline);  // done = size
   estimate -= offline;
   int64_t cacheSize = estimate - estimateExcess;
   // shrink now if limit could be exceeded before next check (also avoids wasting exact check if close to limit)
@@ -461,7 +461,7 @@ bool MapsOffline::cancelDownload(int mapid)
   return true;
 }
 
-// run on offline worker thread - so we expect bkmkDB and searchDB to be in serialized mode
+// run on offline worker thread - so we expect placesDB and searchDB to be in serialized mode
 static void deleteOfflineMap(int mapid)
 {
   int64_t dtotal = 0;
@@ -490,7 +490,7 @@ static void deleteOfflineMap(int mapid)
     dtotal += dsize;
   }
   MapsSearch::onDelOfflineMap(mapid);
-  SQLiteStmt(MapsApp::bkmkDB, "DELETE FROM offlinemaps WHERE mapid = ?;").bind(mapid).exec();
+  MapsApp::placesDB.stmt("DELETE FROM offlinemaps WHERE mapid = ?;").bind(mapid).exec();
   // if not purged, tiles from offline map are now cached tiles
   if(!purge) { MapsOffline::onCacheGrowth(dtotal); }
 }
@@ -502,7 +502,7 @@ void MapsOffline::downloadCompleted(int id, bool canceled, int64_t size)
   if(canceled)
     MapsOffline::queueOfflineTask(-1, [=](){ deleteOfflineMap(id); });
   else if(id > 0)
-    SQLiteStmt(MapsApp::bkmkDB, "UPDATE offlinemaps SET done = ? WHERE mapid = ?;").bind(size, id).exec();
+    MapsApp::placesDB.stmt("UPDATE offlinemaps SET done = ? WHERE mapid = ?;").bind(size, id).exec();
   populateOffline();
 }
 
@@ -510,7 +510,7 @@ void MapsOffline::resumeDownloads()
 {
   // caller should restore map source if necessary
   const char* query = "SELECT mapid, lng0,lat0,lng1,lat1, maxzoom, source FROM offlinemaps WHERE done = 0 ORDER BY timestamp;";
-  SQLiteStmt(app->bkmkDB, query).exec([&](int mapid, double lng0, double lat0, double lng1, double lat1, int maxZoom, std::string sourcestr) {
+  app->placesDB.stmt(query).exec([&](int mapid, double lng0, double lat0, double lng1, double lat1, int maxZoom, std::string sourcestr) {
     app->mapsSources->rebuildSource(sourcestr, false);
     saveOfflineMap(mapid, LngLat(lng0, lat0), LngLat(lng1, lat1), maxZoom);
     LOG("Resuming offline map download for source %s", sourcestr.c_str());
@@ -747,7 +747,7 @@ bool MapsOffline::importFile(std::string destsrc, std::unique_ptr<PlatformFile> 
   // note that we set done = 1 since import is not resumable
   std::string maptitle = FSPath(srcfile->fsPath()).baseName();
   const char* query = "INSERT INTO offlinemaps (mapid,lng0,lat0,lng1,lat1,maxzoom,source,title,done) VALUES (?,?,?,?,?,?,?,?,?);";
-  SQLiteStmt(app->bkmkDB, query).bind(olinfo.id, olinfo.lngLat00.longitude, olinfo.lngLat00.latitude,
+  app->placesDB.stmt(query).bind(olinfo.id, olinfo.lngLat00.longitude, olinfo.lngLat00.latitude,
       olinfo.lngLat11.longitude, olinfo.lngLat11.latitude, olinfo.maxZoom, app->mapsSources->currSource, maptitle, 1).exec();
 
   app->lookAt(olinfo.lngLat00, olinfo.lngLat11);
@@ -774,7 +774,7 @@ bool MapsOffline::importFile(std::string destsrc, std::unique_ptr<PlatformFile> 
     int64_t pages = 0, pagesize = 0;
     tileDB.stmt("PRAGMA src.page_count;").onerow(pages);
     tileDB.stmt("PRAGMA src.page_size;").onerow(pagesize);
-    SQLiteStmt(MapsApp::bkmkDB, "UPDATE offlinemaps SET done = ? WHERE mapid = ?;")
+    MapsApp::placesDB.stmt("UPDATE offlinemaps SET done = ? WHERE mapid = ?;")
         .bind(std::max(int64_t(1), pages*pagesize), offlineId).exec();
     MapsApp::runOnMainThread([this](){ populateOffline(); });
     // refresh map to show new tiles
@@ -812,7 +812,7 @@ void MapsOffline::populateOffline()
   bool hasItems = false;
   app->gui->deleteContents(offlineContent, ".listitem");
   const char* query = "SELECT mapid, lng0,lat0,lng1,lat1, source, title, timestamp, done FROM offlinemaps ORDER BY timestamp DESC;";
-  SQLiteStmt(app->bkmkDB, query).exec([&](int mapid, double lng0, double lat0, double lng1, double lat1,
+  app->placesDB.stmt(query).exec([&](int mapid, double lng0, double lat0, double lng1, double lat1,
       std::string sourcestr, std::string titlestr, int64_t timestamp, int64_t done){
     const auto& srcinfo = app->mapsSources->mapSources[sourcestr];
     std::string detail = srcinfo ? srcinfo["title"].Scalar() : sourcestr;
@@ -876,7 +876,7 @@ void MapsOffline::populateOffline()
 MapsOffline::MapsOffline(MapsApp* _app) : MapsComponent(_app)
 {
   // should we include zoom? total bytes?
-  DB_exec(app->bkmkDB, "CREATE TABLE IF NOT EXISTS offlinemaps(mapid INTEGER PRIMARY KEY,"
+  DB_exec(app->placesDB.db, "CREATE TABLE IF NOT EXISTS offlinemaps(mapid INTEGER PRIMARY KEY,"
       " lng0 REAL, lat0 REAL, lng1 REAL, lat1 REAL, maxzoom INTEGER, source TEXT, title TEXT,"
       " done INTEGER DEFAULT 0, timestamp INTEGER DEFAULT (CAST(strftime('%s') AS INTEGER)));");
 }
@@ -899,7 +899,7 @@ Widget* MapsOffline::createPanel()
     int maxZoom = int(maxZoomSpin->value());
     saveOfflineMap(offlineId, lngLat00, lngLat11, maxZoom);
     const char* query = "INSERT INTO offlinemaps (mapid,lng0,lat0,lng1,lat1,maxzoom,source,title) VALUES (?,?,?,?,?,?,?,?);";
-    SQLiteStmt(app->bkmkDB, query).bind(offlineId, lngLat00.longitude, lngLat00.latitude, lngLat11.longitude,
+    app->placesDB.stmt(query).bind(offlineId, lngLat00.longitude, lngLat00.latitude, lngLat11.longitude,
         lngLat11.latitude, maxZoom, app->mapsSources->currSource, trimStr(titleEdit->text())).exec();
     populateOffline();
     auto item = static_cast<Button*>(offlineContent->selectFirst(".listitem"));

@@ -45,7 +45,6 @@ YAML::Node MapsApp::config;
 std::string MapsApp::configFile;
 bool MapsApp::metricUnits = true;
 bool MapsApp::terrain3D = true;
-sqlite3* MapsApp::bkmkDB = NULL;
 SQLiteDB MapsApp::placesDB;
 std::vector<Color> MapsApp::markerColors;
 SvgGui* MapsApp::gui = NULL;
@@ -666,7 +665,7 @@ void MapsApp::start(SDL_Window* sdlWin, float dpi)
   MapsOffline::onCacheGrowth(0);  // initial cache size check
   removeDir(FSPath(baseDir, ".trash"), false);  // empty trash
   // remove old history
-  if(bkmkDB)
+  if(placesDB.db)
     placesDB.stmt("DELETE FROM history WHERE timestamp < CAST(strftime('%s') AS INTEGER) - ?;").bind(historyMaxAge).exec();
   mapsSources->rebuildSource(cfg()["sources"]["last_source"].Scalar());
 
@@ -1052,14 +1051,12 @@ MapsApp::MapsApp() : touchHandler(new TouchHandler(this))
 
   // DB setup
   FSPath dbPath(baseDir, "places.sqlite");
-  if(sqlite3_open_v2(dbPath.c_str(), &bkmkDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK) {
+  if(placesDB.open(dbPath.c_str(), SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) != SQLITE_OK) {
     LOGE("Error creating %s", dbPath.c_str());
-    sqlite3_close(bkmkDB);
-    bkmkDB = NULL;
+    placesDB.close();  // sqlite3_open_v2() usually returns a handle even on failure
   }
   else {
-    placesDB.db = bkmkDB;
-    if(sqlite3_create_function(bkmkDB, "osmSearchRank", 3, SQLITE_UTF8, 0, udf_osmSearchRank, 0, 0) != SQLITE_OK)
+    if(sqlite3_create_function(placesDB.db, "osmSearchRank", 3, SQLITE_UTF8, 0, udf_osmSearchRank, 0, 0) != SQLITE_OK)
       LOGE("sqlite3_create_function: error creating osmSearchRank for places DB");
 
     static const char* historySchema = R"SQL(BEGIN;
@@ -1133,11 +1130,6 @@ MapsApp::MapsApp() : touchHandler(new TouchHandler(this))
 
 MapsApp::~MapsApp()
 {
-  // while(sqlite3_stmt* stmt = sqlite3_next_stmt(bkmkDB, NULL))
-  //   LOGW("SQLite statement was not finalized: %s", sqlite3_sql(stmt));  //sqlite3_finalize(stmt);
-  // sqlite3_close(bkmkDB);
-  bkmkDB = NULL;  // now managed by placesDB object
-
   gui->closeWindow(win.get());
   delete gui;  gui = NULL;
 

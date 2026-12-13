@@ -28,8 +28,8 @@ int MapsBookmarks::addBookmark(int list_id, const std::string& osm_id, const std
 {
   if(timestamp <= 0) timestamp = int(mSecSinceEpoch()/1000);
   const char* query = "INSERT INTO bookmarks (list_id,osm_id,title,props,notes,lng,lat,timestamp) VALUES (?,?,?,?,?,?,?,?);";
-  SQLiteStmt(app->bkmkDB, query).bind(list_id, osm_id, name, props, note, pos.longitude, pos.latitude, timestamp).exec();
-  int rowid = sqlite3_last_insert_rowid(app->bkmkDB);
+  app->placesDB.stmt(query).bind(list_id, osm_id, name, props, note, pos.longitude, pos.latitude, timestamp).exec();
+  int rowid = app->placesDB.lastInsertRowId();
 
   bkmkPanelDirty = true;
   listsDirty = archiveDirty = true;  // list is dirty too since it shows number of bookmarks
@@ -48,14 +48,14 @@ int MapsBookmarks::addBookmark(int list_id, const std::string& osm_id, const std
 static int64_t insertNewList(const std::string& title, Color color)
 {
   std::string colorstr = colorToStr(color);
-  SQLiteStmt(MapsApp::bkmkDB, "INSERT INTO lists (title, color) VALUES (?,?);").bind(title, colorstr).exec();
-  return sqlite3_last_insert_rowid(MapsApp::bkmkDB);
+  MapsApp::placesDB.stmt("INSERT INTO lists (title, color) VALUES (?,?);").bind(title, colorstr).exec();
+  return MapsApp::placesDB.lastInsertRowId();
 }
 
 int MapsBookmarks::getListId(const char* listname, bool create)
 {
   int list_id = -1;
-  SQLiteStmt(app->bkmkDB, "SELECT id FROM lists WHERE title = ?;").bind(listname).onerow(list_id);
+  app->placesDB.stmt("SELECT id FROM lists WHERE title = ?;").bind(listname).onerow(list_id);
   if(list_id < 0 && create)
     return insertNewList(listname, nextListColor());
   return list_id;
@@ -65,7 +65,7 @@ Color MapsBookmarks::nextListColor()
 {
   // choose color from markerColors most distant from color of newest list (using hue for now)
   std::string prevcolor = "#12B5CB";
-  SQLiteStmt(MapsApp::bkmkDB, "SELECT color FROM lists ORDER BY rowid DESC LIMIT 1;").onerow(prevcolor);
+  MapsApp::placesDB.stmt("SELECT color FROM lists ORDER BY rowid DESC LIMIT 1;").onerow(prevcolor);
   float prevhue = ColorF(parseColor(prevcolor.c_str(), Color::CYAN)).hueHSV();
   float mindist = 1e6;
   size_t minidx = 0, ncolors = MapsApp::markerColors.size();
@@ -153,7 +153,7 @@ void MapsBookmarks::populateLists(bool archived)
   // order by title for archived and by newest for main list to new lists not in sort order at top
   const char* query = "SELECT lists.id, lists.title, lists.color, COUNT(b.rowid) FROM lists LEFT JOIN"
       " bookmarks AS b ON lists.id = b.list_id WHERE lists.archived = ? GROUP by lists.id ORDER BY %s;";
-  SQLiteStmt(app->bkmkDB, fstring(query, archived ? "lists.title" : "lists.rowid DESC")).bind(archived)
+  app->placesDB.stmt(fstring(query, archived ? "lists.title" : "lists.rowid DESC")).bind(archived)
       .exec([=](int rowid, std::string title, std::string color, int nplaces){
     Button* item = createListItem(MapsApp::uiIcon("folder"),
         title.c_str(), nplaces == 1 ? "1 place" : fstring("%d places", nplaces).c_str());  //new Button(bkmkListProto->clone());
@@ -187,7 +187,7 @@ void MapsBookmarks::populateLists(bool archived)
     container->addWidget(colorBtn);
     colorBtn->onColor = [=](Color newcolor){
       std::string colorstr = colorToStr(newcolor);
-      SQLiteStmt(app->bkmkDB, "UPDATE lists SET color = ? WHERE id = ?;").bind(colorstr, rowid).exec();
+      app->placesDB.stmt("UPDATE lists SET color = ? WHERE id = ?;").bind(colorstr, rowid).exec();
       auto it1 = bkmkMarkers.find(rowid);
       if(it1 != bkmkMarkers.end()) {
         if(it1->second->defaultVis)
@@ -204,7 +204,7 @@ void MapsBookmarks::populateLists(bool archived)
 
     overflowMenu->addItem(archived ? "Unarchive" : "Archive", [=](){
       std::string q2 = fstring("UPDATE lists SET archived = %d WHERE id = ?;", archived ? 0 : 1);
-      SQLiteStmt(app->bkmkDB, q2).bind(rowid).exec();
+      app->placesDB.stmt(q2).bind(rowid).exec();
       populateLists(archived);  // count for "Archived" item has to be updated
     });
 
@@ -225,7 +225,7 @@ void MapsBookmarks::populateLists(bool archived)
 
   if(!archived) {
     int narchived = 0;
-    SQLiteStmt(app->bkmkDB, "SELECT COUNT(1) FROM lists WHERE archived = 1;").onerow(narchived);
+    app->placesDB.stmt("SELECT COUNT(1) FROM lists WHERE archived = 1;").onerow(narchived);
     Button* item = createListItem(MapsApp::uiIcon("archive"), "Archived",
         narchived == 1 ? "1 list" : fstring("%d lists", narchived).c_str());  //new Button(bkmkListProto->clone());
     item->onClicked = [this](){ ui->showPanel(archivedPanel, true); populateLists(true); };
@@ -251,7 +251,7 @@ void MapsBookmarks::restoreBookmarks()
 
 void MapsBookmarks::deleteBookmark(int listid, int rowid)
 {
-  SQLiteStmt(app->bkmkDB, "DELETE FROM bookmarks WHERE rowid = ?;").bind(rowid).exec();
+  app->placesDB.stmt("DELETE FROM bookmarks WHERE rowid = ?;").bind(rowid).exec();
   listsDirty = archiveDirty = true;  // list is dirty too since it shows number of bookmarks
   auto it = bkmkMarkers.find(listid);
   if(it != bkmkMarkers.end())
@@ -264,12 +264,12 @@ void MapsBookmarks::deleteList(int rowid, const std::string& title, bool clearOn
   exportGpx(trashinfo.c_str(), rowid);
   ui->addUndeleteItem(title, MapsApp::uiIcon("folder"), [=](){ importGpx(trashinfo.c_str()); });
 
-  SQLiteStmt(app->bkmkDB, "DELETE FROM bookmarks WHERE list_id = ?;").bind(rowid).exec();
+  app->placesDB.stmt("DELETE FROM bookmarks WHERE list_id = ?;").bind(rowid).exec();
   auto it1 = bkmkMarkers.find(rowid);
   if(it1 != bkmkMarkers.end())
     bkmkMarkers.erase(it1);
   if(!clearOnly) {
-    SQLiteStmt(app->bkmkDB, "DELETE FROM lists WHERE id = ?;").bind(rowid).exec();
+    app->placesDB.stmt("DELETE FROM lists WHERE id = ?;").bind(rowid).exec();
     yamlRemove(app->config["places"]["visible"], rowid);
   }
 }
@@ -283,7 +283,7 @@ void MapsBookmarks::resultStepper(int list_id, int rowid, int dir)
   std::string query = "SELECT rowid, title, props, lng, lat FROM bookmarks WHERE list_id = ? ORDER BY " + sortStr + ";";
   bool abort = false;
   int previd = -1;
-  SQLiteStmt(app->bkmkDB, query).bind(list_id).exec([&](int rowid2, std::string nm, std::string pr, double lng, double lat){
+  app->placesDB.stmt(query).bind(list_id).exec([&](int rowid2, std::string nm, std::string pr, double lng, double lat){
     if(previd == rowid) {
       app->setPickResult(LngLat(lng, lat), nm, pr, [=](int dir2){ resultStepper(list_id, rowid2, dir2); });
       abort = true;
@@ -295,7 +295,7 @@ void MapsBookmarks::resultStepper(int list_id, int rowid, int dir)
 void MapsBookmarks::populateBkmks(int list_id, bool createUI)
 {
   std::string listname, color;
-  SQLiteStmt(app->bkmkDB, "SELECT title, color FROM lists WHERE id = ?;").bind(list_id).onerow(listname, color);
+  app->placesDB.stmt("SELECT title, color FROM lists WHERE id = ?;").bind(list_id).onerow(listname, color);
 
   if(createUI) {
     bkmkPanelDirty = false;
@@ -331,7 +331,7 @@ void MapsBookmarks::populateBkmks(int list_id, bool createUI)
   std::string srt = app->config["bookmarks"]["sort"].as<std::string>("date");
   std::string strStr = srt == "name" ? "title" : srt == "dist" ? "osmSearchRank(-1.0, lng, lat)" : "timestamp DESC";
   std::string query = "SELECT rowid, title, props, notes, lng, lat, timestamp FROM bookmarks WHERE list_id = ? ORDER BY " + strStr + ";";
-  SQLiteStmt(app->bkmkDB, query).bind(list_id).exec([&](int rowid, std::string namestr,
+  app->placesDB.stmt(query).bind(list_id).exec([&](int rowid, std::string namestr,
       std::string propstr, const char* notestr, double lng, double lat, int64_t timestamp){
     auto onPicked = [=](){
       app->setPickResult(LngLat(lng, lat), namestr, propstr, [=](int dir){ resultStepper(list_id, rowid, dir); });
@@ -362,7 +362,7 @@ void MapsBookmarks::populateBkmks(int list_id, bool createUI)
       });
       overflowMenu->addItem(timestamp > INT_MAX ? "Unpin" : "Pin", [=](){
         int64_t newts = timestamp > INT_MAX ? timestamp - INT_MAX : timestamp + INT_MAX;
-        SQLiteStmt(app->bkmkDB, "UPDATE bookmarks SET timestamp = ? WHERE rowid = ?;").bind(newts, rowid).exec();
+        app->placesDB.stmt("UPDATE bookmarks SET timestamp = ? WHERE rowid = ?;").bind(newts, rowid).exec();
         populateBkmks(activeListId, true);  // actually only needed if sorted by date
       });
       overflowBtn->setMenu(overflowMenu);
@@ -408,7 +408,7 @@ void MapsBookmarks::setPlaceInfoSection(const std::string& osm_id, LngLat pos)
   // - in the case of multiple bookmarks for a given osm_id, we just stack multiple subsections
   if(!osm_id.empty()) {
     const char* query1 = "SELECT rowid, list_id, title, notes FROM bookmarks WHERE osm_id = ?;";
-    SQLiteStmt(app->bkmkDB, query1).bind(osm_id)
+    app->placesDB.stmt(query1).bind(osm_id)
       .exec([&](int rowid, int listid, const char* namestr, const char* notestr){
         content->addWidget(getPlaceInfoSubSection(rowid, listid, namestr, notestr));
     });
@@ -417,7 +417,7 @@ void MapsBookmarks::setPlaceInfoSection(const std::string& osm_id, LngLat pos)
     const char* query2 = "SELECT rowid, list_id, title, notes FROM bookmarks WHERE "
         "lng >= ? AND lat >= ? AND lng <= ? AND lat <= ? LIMIT 1;";
     constexpr double delta = 0.00001;
-    SQLiteStmt(app->bkmkDB, query2)
+    app->placesDB.stmt(query2)
         .bind(pos.longitude - delta, pos.latitude - delta, pos.longitude + delta, pos.latitude + delta)
         .exec([&](int rowid, int listid, const char* namestr, const char* notestr){
           content->addWidget(getPlaceInfoSubSection(rowid, listid, namestr, notestr));
@@ -432,7 +432,7 @@ void MapsBookmarks::setPlaceInfoSection(const std::string& osm_id, LngLat pos)
 void MapsBookmarks::editBookmark(int rowid, int listid, std::function<void()> callback)
 {
   std::string namestr, notestr;
-  SQLiteStmt(app->bkmkDB, "SELECT title, notes FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(namestr, notestr);
+  app->placesDB.stmt("SELECT title, notes FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(namestr, notestr);
   auto titleEdit = createTitledTextEdit("Name");
   auto noteEdit = createTitledTextEdit("Note");
   noteEdit->setMultiline(3, 8);  // before setText()
@@ -441,7 +441,7 @@ void MapsBookmarks::editBookmark(int rowid, int listid, std::function<void()> ca
 
   auto onAcceptEdit = [=](){
     std::string title = trimStr(titleEdit->text());
-    SQLiteStmt(app->bkmkDB, "UPDATE bookmarks SET title = ?, notes = ? WHERE rowid = ?;")
+    app->placesDB.stmt("UPDATE bookmarks SET title = ?, notes = ? WHERE rowid = ?;")
         .bind(title, noteEdit->text(), rowid).exec();
     bkmkPanelDirty = true;
     auto it = bkmkMarkers.find(listid);
@@ -457,9 +457,9 @@ void MapsBookmarks::editBookmark(int rowid, int listid, std::function<void()> ca
 Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string namestr, std::string notestr)
 {
   std::string liststr;
-  SQLiteStmt(app->bkmkDB, "SELECT title FROM lists WHERE id = ?;").bind(listid).onerow(liststr);
+  app->placesDB.stmt("SELECT title FROM lists WHERE id = ?;").bind(listid).onerow(liststr);
   int64_t timestamp = 0;
-  SQLiteStmt(app->bkmkDB, "SELECT timestamp FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(timestamp);
+  app->placesDB.stmt("SELECT timestamp FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(timestamp);
 
   Widget* section = createColumn({}, "", "", "hfill");
   TextBox* noteText = new TextBox(loadSVGFragment(
@@ -489,13 +489,13 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
     editBookmark(rowid, listid, [=](){
       // this is ridiculous ...
       std::string newname;
-      SQLiteStmt(app->bkmkDB, "SELECT title FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(newname);
+      app->placesDB.stmt("SELECT title FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(newname);
       app->setPickResult(app->pickResultCoord, newname, app->pickResultProps, app->pickResultStepper); });
   };
 
   auto setListFn = [=](int newlistid, std::string listname){
     if(newlistid == listid) return;
-    SQLiteStmt(app->bkmkDB, "UPDATE bookmarks SET list_id = ? WHERE rowid = ?;").bind(newlistid, rowid).exec();
+    app->placesDB.stmt("UPDATE bookmarks SET list_id = ? WHERE rowid = ?;").bind(newlistid, rowid).exec();
     // delete old marker
     auto oldit = bkmkMarkers.find(listid);
     if(oldit != bkmkMarkers.end())
@@ -506,7 +506,7 @@ Widget* MapsBookmarks::getPlaceInfoSubSection(int rowid, int listid, std::string
       LngLat pos;
       std::string name, props;
       std::string query = "SELECT title, props, lng, lat FROM bookmarks WHERE rowid = ?;";
-      SQLiteStmt(app->bkmkDB, query).bind(rowid).onerow(name, props, pos.longitude, pos.latitude);
+      app->placesDB.stmt(query).bind(rowid).onerow(name, props, pos.longitude, pos.latitude);
       auto onPicked = [=](){ app->setPickResult(pos, name, props); };
       newit->second->createMarker(pos, onPicked, {{{"name", name}}}, rowid);
     }
@@ -562,11 +562,11 @@ void MapsBookmarks::addPlaceActions(Toolbar* tb)
 void MapsBookmarks::createFromSearch(const std::string& title, const std::vector<SearchResult>& results)
 {
   std::string style = colorToStr(nextListColor());
-  SQLiteStmt(app->bkmkDB, "INSERT INTO lists (title, color) VALUES (?,?);").bind(title, style).exec();
-  int64_t list_id = sqlite3_last_insert_rowid(app->bkmkDB);
+  app->placesDB.stmt("INSERT INTO lists (title, color) VALUES (?,?);").bind(title, style).exec();
+  int64_t list_id = app->placesDB.lastInsertRowId();
 
   const char* query = "INSERT INTO bookmarks (list_id,osm_id,title,props,notes,lng,lat) VALUES (?,?,?,?,?,?,?);";
-  SQLiteStmt insbkmk(app->bkmkDB, query);
+  auto insbkmk = app->placesDB.stmt(query);
   for(auto& res : results) {
     // cut and paste from MapsSearch::populateResults()
     auto json = strToJson(res.tags.c_str());
@@ -594,11 +594,11 @@ void MapsBookmarks::importGpx(const char* filename, const char* gpxsrc)
   }
   std::string style = gpx.style.empty() ? colorToStr(nextListColor()) : gpx.style;
   std::string title = gpx.title.empty() ? FSPath(filename).baseName() : gpx.title;
-  SQLiteStmt(app->bkmkDB, "INSERT INTO lists (title, color) VALUES (?,?);").bind(title, style).exec();
-  int64_t list_id = sqlite3_last_insert_rowid(app->bkmkDB);
+  app->placesDB.stmt("INSERT INTO lists (title, color) VALUES (?,?);").bind(title, style).exec();
+  int64_t list_id = app->placesDB.lastInsertRowId();
   //if(timestamp <= 0) timestamp = int(mSecSinceEpoch()/1000);
   const char* query = "INSERT INTO bookmarks (list_id,osm_id,title,props,notes,lng,lat,timestamp) VALUES (?,?,?,?,?,?,?,?);";
-  SQLiteStmt insbkmk(app->bkmkDB, query);
+  auto insbkmk = app->placesDB.stmt(query);
   for(auto& wpt : gpx.waypoints) {
     std::string osm_id = osmIdFromJson(strToJson(wpt.props.c_str()));
     if(wpt.name.empty())
@@ -659,7 +659,7 @@ void MapsBookmarks::importImages(int64_t list_id, const char* path)
 #if PLATFORM_IOS
   const char* query = "INSERT INTO bookmarks (list_id,osm_id,title,props,notes,lng,lat,timestamp) "
       "VALUES (?,?,?,?,?,?,?,?);";
-  SQLiteStmt insbkmk(app->bkmkDB, query);
+  auto insbkmk = app->placesDB.stmt(query);
   auto photoCallback = [&](const char* name, const char* path, double lng, double lat, double alt, double ctime){
     std::string props = fstring(R"({"altitude": %.1f, "place_info":[{"icon":"", "title":"", "value":"<image href='%s' height='200'/>"}]})", alt, path);
     insbkmk.bind(list_id, 0, name, props, "", lng, lat, ctime).exec();
@@ -670,7 +670,7 @@ void MapsBookmarks::importImages(int64_t list_id, const char* path)
 #else
   const char* query = "INSERT INTO bookmarks (list_id,osm_id,title,props,notes,lng,lat,timestamp) "
       "VALUES (?,?,?,?,?,?,?, CAST(strftime('%s', datetime(?)) AS INTEGER));";
-  SQLiteStmt insbkmk(app->bkmkDB, query);
+  auto insbkmk = app->placesDB.stmt(query);
   nimages = importImageFolder(insbkmk, list_id, path);
   std::string errmsg = fstring("No geotagged images found in %s", path);
 #endif
@@ -695,11 +695,11 @@ void MapsBookmarks::importImages(int64_t list_id, const char* path)
 void MapsBookmarks::exportGpx(const char* filename, int listid)
 {
   std::string listname, color;
-  SQLiteStmt(app->bkmkDB, "SELECT title, color FROM lists WHERE id = ?;").bind(listid).onerow(listname, color);
+  app->placesDB.stmt("SELECT title, color FROM lists WHERE id = ?;").bind(listid).onerow(listname, color);
   GpxFile gpx(listname, "", filename);
   gpx.style = color;
   const char* q = "SELECT rowid, title, props, notes, lng, lat, timestamp FROM bookmarks WHERE list_id = ? ORDER BY timestamp DESC;";
-  SQLiteStmt(app->bkmkDB, q).bind(listid).exec([&](int id, std::string namestr,
+  app->placesDB.stmt(q).bind(listid).exec([&](int id, std::string namestr,
       std::string propstr, const char* notestr, double lng, double lat, int64_t timestamp){
     gpx.waypoints.push_back(Waypoint(Location{double(timestamp), lat, lng, 0,0,0,0,0,0,0}, namestr, notestr));
     gpx.waypoints.back().props = propstr;
@@ -735,7 +735,7 @@ COMMIT;)SQL";
 Button* MapsBookmarks::createPanel()
 {
   // DB setup
-  DB_exec(app->bkmkDB, bkmkSchema);
+  DB_exec(app->placesDB.db, bkmkSchema);
 
   // Bookmark lists panel (main and archived lists)
   Button* newListBtn = createToolbutton(MapsApp::uiIcon("add-folder"), "Create List");
@@ -853,7 +853,7 @@ Button* MapsBookmarks::createPanel()
     listTitle->onChanged = [this](const char* s){ editListDialog->selectFirst(".accept-btn")->setEnabled(s[0]); };
 
     editListDialog.reset(createInputDialog({editListRow}, "Edit Place List", "Apply", [=](){
-      SQLiteStmt(app->bkmkDB, "UPDATE lists SET title = ?, color = ? WHERE id = ?;").bind(
+      app->placesDB.stmt("UPDATE lists SET title = ?, color = ? WHERE id = ?;").bind(
           trimStr(listTitle->text()), colorToStr(listColor->color()), activeListId).exec();
       listsDirty = archiveDirty = true;
       // if bookmark list opened from place info, need to update list title there
@@ -928,7 +928,7 @@ Button* MapsBookmarks::createPanel()
       int uiWidth = ui->getPanelWidth();
       const char* query = "SELECT b.title, lists.title, b.props, b.lng, b.lat FROM bookmarks AS b JOIN lists ON "
           "lists.id = b.list_id WHERE lists.archived = 0 AND b.title <> '' ORDER BY timestamp DESC LIMIT 10;";
-      SQLiteStmt(app->bkmkDB, query).exec([&](std::string name, std::string listname, std::string props, double lng, double lat){
+      app->placesDB.stmt(query).exec([&](std::string name, std::string listname, std::string props, double lng, double lat){
         Button* item = createMenuItem(new Widget(itemProto->clone()));
         item->selectFirst(".main-text")->setText(name.c_str());
         item->selectFirst(".detail-text")->setText(listname.c_str());

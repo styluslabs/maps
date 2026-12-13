@@ -208,7 +208,7 @@ void MapsSources::promptDownload(const std::vector<std::string>& keys)
     const auto& src = mapSources.at(key);
     if(src["download_url"]) {
       int hit = 0;
-      SQLiteStmt(app->bkmkDB, "SELECT COUNT(1) FROM offlinemaps WHERE source = ?;").bind(key).onerow(hit);
+      app->placesDB.stmt("SELECT COUNT(1) FROM offlinemaps WHERE source = ?;").bind(key).onerow(hit);
       if(!hit) {
         std::string dlurl = src["download_url"].Scalar();
         MapsApp::messageBox("Download tiles",
