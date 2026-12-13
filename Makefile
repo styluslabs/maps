@@ -230,7 +230,9 @@ include $(ADD_MODULE)
 PKGS = dbus-1 x11
 
 DEFS += TANGRAM_LINUX
-LIBS = -pthread -lOpenGL -lGLX -lXi -lXext -lXcursor -lXrandr -lfontconfig -lcurl -ldl
+# libglvnd's libOpenGL + libGLX if available, else plain libGL (e.g. Alpine: mesa w/o libglvnd)
+GL_LIBS := $(shell pkg-config --exists opengl glx && echo -lOpenGL -lGLX || echo -lGL)
+LIBS = -pthread $(GL_LIBS) -lXi -lXext -lXcursor -lXrandr -lfontconfig -lcurl -ldl
 #CFLAGS = -pthread
 
 PROFILE ?= 0

@@ -1043,8 +1043,10 @@ public:
     SDL_Keycode sym = event->key.keysym.sym;
     bool ctrl = event->key.keysym.mod & KMOD_CTRL, shift = event->key.keysym.mod & KMOD_SHIFT;
     if(sym == SDLK_F5 && ctrl && shift) {
+#ifdef __GLIBC__  // malloc_trim() is glibc-only (not in musl)
       malloc_trim(0);
       PLATFORM_LOG("Ran malloc_trim(0)\n");
+#endif
     }
     else if(sym != SDLK_PRINTSCREEN)
       return false;
