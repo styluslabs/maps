@@ -59,6 +59,8 @@ public:
   void updateLocation(const Location& _loc);
   void updateOrientation(double time, float azimuth, float pitch, float roll);
   void updateGpsStatus(int satsVisible, int satsUsed);
+  // true if GPS fix or, unless fixonly, a recent and accurate enough location from any source
+  bool hasLocation(bool fixonly = false) const;
 
   void tapEvent(float x, float y);
   void doubleTapEvent(float x, float y);
@@ -105,7 +107,7 @@ public:
   bool searchActive = false;
   //int gpsSatsUsed = 0;
   bool currLocPlaceInfo = false;  // special case of showing place info for current location
-  bool hasLocation = false;
+  bool hasGpsFix = false;  // use hasLocation(true)
   bool glNeedsInit = true;
   bool drawOnMap = false;
   bool appSuspended = false;

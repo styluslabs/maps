@@ -526,7 +526,7 @@ void MapsApp::updateLocMarker()
   }
   locMarkerAngle = orientation + map->getRotation()*180/float(M_PI);
   map->markerSetPoint(locMarker, currLocation.lngLat());
-  map->markerSetProperties(locMarker, {{ {"hasfix", hasLocation ? 1 : 0}, {"selected", currLocPlaceInfo ? 1 : 0},
+  map->markerSetProperties(locMarker, {{ {"hasfix", hasLocation(true) ? 1 : 0}, {"selected", currLocPlaceInfo ? 1 : 0},
       {"orientation", orientation}, {"map_rotation", map->getRotation()*180/float(M_PI)}}});
 }
 
@@ -575,7 +575,7 @@ void MapsApp::updateLocation(const Location& rawLoc)
     return;
   }
 #if PLATFORM_IOS
-  hasLocation = _loc.poserr > 0 && _loc.poserr < 30;  // no GPS status on iOS
+  hasGpsFix = _loc.poserr > 0 && _loc.poserr < 30;  // no GPS status on iOS
 #endif
   //updateLocMarker();
 
@@ -597,11 +597,19 @@ void MapsApp::updateLocation(const Location& rawLoc)
 void MapsApp::updateGpsStatus(int satsVisible, int satsUsed)
 {
   ui->setGpsStatus(satsVisible, satsUsed);
-  bool hadloc = hasLocation;
-  hasLocation = satsUsed > 0;  //|| (currLocation.poserr > 0 && currLocation.poserr < 10);  -- age of currLocation!?!
+  bool hadloc = hasGpsFix;
+  hasGpsFix = satsUsed > 0;  //|| (currLocation.poserr > 0 && currLocation.poserr < 10);  -- age of currLocation!?!
   //gpsSatsUsed = satsUsed;
-  if(hasLocation != hadloc)
+  if(hasGpsFix != hadloc)
     updateLocMarker();
+}
+
+bool MapsApp::hasLocation(bool fixonly) const
+{
+  if(hasGpsFix || fixonly) { return hasGpsFix; }
+  // w/o GPS fix (e.g. network location, or no GPS status available), accept recent and accurate enough location
+  double age = mSecSinceEpoch()/1000.0 - currLocation.time;
+  return currLocation.lngLat() != LngLat(0,0) && currLocation.poserr > 0 && currLocation.poserr < 100 && age < 120;
 }
 
 // values should be in degrees, not radians
@@ -662,13 +670,12 @@ void MapsApp::start(SDL_Window* sdlWin, float dpi)
     placesDB.stmt("DELETE FROM history WHERE timestamp < CAST(strftime('%s') AS INTEGER) - ?;").bind(historyMaxAge).exec();
   mapsSources->rebuildSource(cfg()["sources"]["last_source"].Scalar());
 
-#if PLATFORM_DESKTOP
-#ifndef NDEBUG
-  // fake location for testing
-  updateLocation(Location{0, 37.777, -122.434, 0, 100, 0, NAN, 0, NAN, 0});
+#if PLATFORM_DESKTOP && !defined(NDEBUG)
+  // fake location for testing if none restored from config
+  if(currLocation.lngLat() == LngLat(0,0))
+    updateLocation(Location{0, 37.777, -122.434, 0, 100, 0, NAN, 0, NAN, 0});
   updateOrientation(0, M_PI/2, 0, 0);
-#endif
-  updateGpsStatus(10, 10);  // turn location marker blue
+  updateGpsStatus(10, 10);  // simulate GPS fix (turns location marker blue)
 #endif
 }
 
@@ -722,7 +729,7 @@ void MapsApp::toggleSensors()
   sensorsEnabled = !sensorsEnabled;
   setSensorsEnabled(sensorFlags());
   ui->setSensorsEnabled(sensorsEnabled);
-  hasLocation = false;  // if enabling, still need to wait for GPS status update
+  hasGpsFix = false;  // if enabling, still need to wait for GPS status update
   if(!sensorsEnabled) {
     ui->setGpsStatus(-1, 0);  // hide
     updateLocMarker();
@@ -753,7 +760,10 @@ void MapsApp::debugSetLocation()
   }
   else
     map->getPosition(loc.lng, loc.lat);
+  loc.time = 0;  // updateLocation() will set to current time
+  if(!(loc.poserr > 0)) { loc.poserr = 10; }
   updateLocation(loc);
+  updateGpsStatus(10, 10);  // simulate GPS fix
 }
 
 const YAML::Node& MapsApp::sceneConfig()
@@ -991,6 +1001,16 @@ void MapsApp::saveConfig()
     view["tilt"] = pos.tilt;
   }
 
+  // last location - restored w/ original time so hasLocation() won't accept it unless recent
+  if(currLocation.lngLat() != LngLat(0,0) && !std::isnan(currLocation.lat) && !std::isnan(currLocation.lng)) {
+    auto& loc = config["location"];
+    loc["lng"] = currLocation.lng;
+    loc["lat"] = currLocation.lat;
+    loc["alt"] = currLocation.alt;
+    loc["poserr"] = currLocation.poserr;
+    loc["time"] = currLocation.time;
+  }
+
   config["ui"]["split_size"] = ui->splitSize();
 
   std::string s = yamlToStr(config, 10);
@@ -1100,6 +1120,16 @@ MapsApp::MapsApp() : touchHandler(new TouchHandler(this))
   if(!view["lng"]) initToCurrLoc = true;
   map->setCameraPosition(pos);
   prevCamPos = pos;  // avoid 0,0
+
+  // restore last location (shown w/o GPS fix until location update received)
+  const auto& lastloc = cfg()["location"];
+  if(lastloc["lng"] && lastloc["lat"]) {
+    currLocation.lng = lastloc["lng"].as<double>(0);
+    currLocation.lat = lastloc["lat"].as<double>(0);
+    currLocation.alt = lastloc["alt"].as<double>(0);
+    currLocation.poserr = lastloc["poserr"].as<float>(0);
+    currLocation.time = lastloc["time"].as<double>(0);
+  }
 }
 
 MapsApp::~MapsApp()

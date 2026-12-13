@@ -344,8 +344,8 @@ void MapsGui::showPlaceInfo(LngLat pos, const std::string& namestr, const std::s
     SvgUse* icon = static_cast<SvgUse*>(diricon->node);
     if(icon)
       icon->setTransform(Transform2D::rotating(bearing, icon->viewport().center()));
-    diricon->setVisible(app->hasLocation && dist < MapProjection::EARTH_CIRCUMFERENCE_METERS/1000/4);
-    distwdgt->setVisible(app->hasLocation);
+    diricon->setVisible(app->hasLocation() && dist < MapProjection::EARTH_CIRCUMFERENCE_METERS/1000/4);
+    distwdgt->setVisible(app->hasLocation());
     distwdgt->setText(MapsApp::distKmToStr(dist, 2, 4).c_str());
   }
 

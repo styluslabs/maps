@@ -742,7 +742,7 @@ void MapsTracks::newRoute(std::string mode)
   populateTrack(&navRoute);
   routeEditor->resetHistory();  // navRoute may already have been active track
   routeEditor->toggleRouteEdit(measure);  // should we also show route edit for navigation?
-  if(!measure && app->hasLocation && km > 0.01)
+  if(!measure && app->hasLocation() && km > 0.01)
     routeEditor->addWaypoint(wp1);  //"Current location"
   routeEditor->addWaypoint(wp2);
 }

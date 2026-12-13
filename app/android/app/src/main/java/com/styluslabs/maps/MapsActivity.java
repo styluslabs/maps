@@ -296,9 +296,11 @@ public class MapsActivity extends MainActivity implements GpsStatus.Listener, Lo
         onLocationChanged(lastLocation);
         if(mGnssStatusCallback != null) {
           // no way to get GnssStatus on demand, so clear status if last location is too old or inaccurate
-          double age = (SystemClock.elapsedRealtimeNanos() - lastLocation.getElapsedRealtimeNanos())/1.0E9;
-          if(age > 10 || lastLocation.getAccuracy() > 100)
+          // getLastKnownLocation() can return null (e.g. no location since boot)
+          if(lastLocation == null || lastLocation.getAccuracy() > 100
+              || (SystemClock.elapsedRealtimeNanos() - lastLocation.getElapsedRealtimeNanos())/1.0E9 > 10) {
             MapsLib.updateGpsStatus(0, 0);
+          }
           locationManager.registerGnssStatusCallback(mGnssStatusCallback);  //catch (SecurityException e)
         }
         else {
