@@ -309,14 +309,17 @@ void MapsGui::showPlaceInfo(LngLat pos, const std::string& namestr, const std::s
   }
 
   Button* shareLocBtn = createActionbutton(MapsApp::uiIcon("share"), "Share");
-  std::string geoquery = Url::escapeReservedCharacters(namestr);
-  shareLocBtn->onClicked = [=](){
-    platformOpenURL(fstring("geo:%.7f,%.7f?q=%s", pos.latitude, pos.longitude, geoquery.c_str()).c_str());
-  };
-  Menu* shareLocMenu = createMenu(Menu::VERT, false);
+  std::string coordstr = lngLatToStr(pos);
+  Menu* shareLocMenu = createMenu(Menu::VERT_LEFT, false);
+  shareLocBtn->setMenu(shareLocMenu);
+#if PLATFORM_ANDROID
+  // system shows picker if multiple apps (incl. us) handle geo: and no default set
+  std::string geouri = fstring("geo:%.7f,%.7f?q=%.7f,%.7f(%s)", pos.latitude, pos.longitude,
+      pos.latitude, pos.longitude, Url::escapeReservedCharacters(namestr).c_str());
+  shareLocMenu->addItem("Open in...", [geouri](){ platformOpenURL(geouri.c_str()); });
+#endif
   shareLocMenu->addItem("Copy name", [namestr]() { SDL_SetClipboardText(namestr.c_str()); });
-  shareLocBtn->addWidget(shareLocMenu);
-  setupLongPressMenu(shareLocBtn, shareLocMenu);
+  shareLocMenu->addItem("Copy coordinates", [coordstr]() { SDL_SetClipboardText(coordstr.c_str()); });
   toolbar->addWidget(shareLocBtn);
   toolbar->node->addClass("action-bar");
 
