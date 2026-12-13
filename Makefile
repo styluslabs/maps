@@ -42,6 +42,20 @@ include module.mk
 ifeq ($(OS),Windows_NT)
 # Windows
 CURL_BASE ?= ../curl
+# curl from CURL_BASE (CMake build dir build/), built w/ CURL_STATIC_CRT=ON (/MT, as ascend) so libcurl.dll doesn't
+#  need the VC++ runtime: by default, ascend links libcurl.dll (import lib libcurl_imp.lib: curl's CMake w/ both
+#  BUILD_SHARED_LIBS and BUILD_STATIC_LIBS); CURL_STATIC=1 links static libcurl and zlib (also /MT) into the exe
+#  instead (no DLL); CURL_LIB and ZLIB_LIB give the static libs
+ifneq ($(CURL_STATIC),)
+  CURL_LIB ?= $(CURL_BASE)/build/lib/Release/libcurl.lib
+  ZLIB_LIB ?= ../zlib/build/Release/zlibstatic.lib
+  CURL_LIBS = $(CURL_LIB) $(ZLIB_LIB) crypt32.lib bcrypt.lib secur32.lib iphlpapi.lib normaliz.lib
+  CURL_DEFS = CURL_STATICLIB
+  CURL_DLL =
+else
+  CURL_LIBS = $(CURL_BASE)\build\lib\Release\libcurl_imp.lib
+  CURL_DLL = $(CURL_BASE)\build\lib\Release\libcurl.dll
+endif
 
 MODULE_BASE := .
 
@@ -56,7 +70,7 @@ MODULE_SOURCES += \
 
 MODULE_INC_PUBLIC = deps/nanovgXC tangram-es/platforms/windows/src
 MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps $(CURL_BASE)/include deps/nfd/src/include
-MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
+MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL $(CURL_DEFS)
 
 include $(ADD_MODULE)
 
@@ -87,7 +101,7 @@ LIBS = \
   imm32.lib \
   version.lib \
   locationapi.lib \
-  $(CURL_BASE)\build\lib\Release\libcurl_imp.lib
+  $(CURL_LIBS)
 
 # distribution package
 ZIPFILE = $(TARGET)-$(GIT_DESCRIBE)-$(GIT_REV).zip
@@ -99,7 +113,7 @@ DISTRES = \
   assets\res \
   assets\scenes \
   assets\shared \
-  $(CURL_BASE)\build\lib\Release\libcurl.dll
+  $(CURL_DLL)
 # installer
 #WXS = windows/InstallWrite.wxs
 
