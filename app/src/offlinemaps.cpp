@@ -520,7 +520,7 @@ void MapsOffline::resumeDownloads()
 void MapsOffline::openForImport(std::unique_ptr<PlatformFile> srcfile)
 {
   SQLiteDB srcDB;
-  if(srcDB.open(srcfile->sqliteURI(), SQLITE_OPEN_READONLY) != SQLITE_OK) {
+  if(srcDB.open(srcfile->sqliteURI(), SQLITE_OPEN_READONLY | SQLITE_OPEN_URI) != SQLITE_OK) {
     MapsApp::messageBox("Import error", fstring("Cannot import from %s: cannot open file", srcfile->fsPath().c_str()), {"OK"});
     return;
   }
@@ -699,7 +699,7 @@ static void exportPOIs(const char* dest, int offlineId)
   )#";
   FSPath searchDB(MapsApp::baseDir, "fts1.sqlite");
   SQLiteDB poiOutDB;
-  if(poiOutDB.open(dest, SQLITE_OPEN_READWRITE) != SQLITE_OK) {
+  if(poiOutDB.open(dest, SQLITE_OPEN_READWRITE | SQLITE_OPEN_URI) != SQLITE_OK) {  // URI for ATTACH
     LOGE("Error opening %s for POI export", dest);
     return;
   }
@@ -760,7 +760,7 @@ bool MapsOffline::importFile(std::string destsrc, std::unique_ptr<PlatformFile> 
   queueOfflineTask(offlineId, [=, searchYaml=std::move(searchYaml), _srcfile=srcfile.release()](){
     std::unique_ptr<PlatformFile> srcfile(_srcfile);
     SQLiteDB tileDB;
-    if(tileDB.open(destpath, SQLITE_OPEN_READWRITE) != SQLITE_OK) {
+    if(tileDB.open(destpath, SQLITE_OPEN_READWRITE | SQLITE_OPEN_URI) != SQLITE_OK) {  // URI for ATTACH
       LOGE("Error opening cache DB %s for import: %s", destpath.c_str(), tileDB.errMsg());
       return;
     }

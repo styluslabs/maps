@@ -166,12 +166,14 @@ COMMIT;)SQL";
 
 bool MapsSearch::initSearch()
 {
+  // SQLITE_OPEN_URI: importPOIs() ATTACHes file: URI
   FSPath dbPath(MapsApp::baseDir, "fts1.sqlite");
-  if(sqlite3_open_v2(dbPath.c_str(), &searchDB.db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
+  if(sqlite3_open_v2(dbPath.c_str(), &searchDB.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_URI, NULL) != SQLITE_OK) {
     sqlite3_close(searchDB.release());
 
     // DB doesn't exist - create it
-    if(sqlite3_open_v2(dbPath.c_str(), &searchDB.db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK) {
+    if(sqlite3_open_v2(dbPath.c_str(), &searchDB.db,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI, NULL) != SQLITE_OK) {
       LOGE("Error creating %s", dbPath.c_str());
       sqlite3_close(searchDB.release());
       return false;
