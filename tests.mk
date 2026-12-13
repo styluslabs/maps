@@ -12,7 +12,9 @@ DEFS += LOG_LEVEL=3
 include tangram-es/core/module.mk
 include tangram-es/tests/module.mk
 
-LIBS = -pthread -lOpenGL -lfontconfig -lcurl
+# libglvnd's libOpenGL if available, else plain libGL (e.g. Alpine: mesa w/o libglvnd)
+GL_LIBS := $(shell pkg-config --exists opengl && echo -lOpenGL || echo -lGL)
+LIBS = -pthread $(GL_LIBS) -lfontconfig -lcurl
 DEFS += TANGRAM_LINUX
 
 include deps/ulib/make/unix.mk
