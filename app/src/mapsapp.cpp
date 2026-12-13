@@ -1218,7 +1218,7 @@ bool MapsApp::drawFrame(int fbWidth, int fbHeight)
     //nvgluSetScissor(0, 0, int(scissor.width() + 0.5), std::min(int(scissor.height() + 10), fbHeight));
     map->render();
     //nvgluSetScissor(0, 0, 0, 0);  // disable scissor
-    nvgluBlitFramebuffer(nvglFB, prevFBO);  // MSAA resolve
+    nvgluBlitFramebuffer(mapsFB, prevFBO);  // MSAA resolve (not nvglFB: NULL w/o GPU UI)
   }
   else if(draw)
     map->render();
