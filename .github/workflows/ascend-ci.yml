@@ -162,9 +162,8 @@ jobs:
         path: ascend-unsigned.ipa
 
   windows-build:
-    # disabled until the shared make fragments (deps/ulib/make/msvc.mk) have been tested on Windows; when enabling,
-    #  add to nightly's needs and copy the zip to assets there (ascend-win64.zip; notes: unzip, run Ascend/ascend.exe)
-    if: false
+    # TODO: once this passes, add to nightly's needs and copy the zip to assets there (ascend-win64.zip; notes:
+    #  unzip, run Ascend/ascend.exe)
     runs-on: windows-2022
     steps:
     - name: Disable autocrlf
