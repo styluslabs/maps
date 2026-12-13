@@ -8,6 +8,7 @@
 #include "bookmarks.h"
 #include "offlinerouter.h"
 #include "touchhandler.h"
+#include <algorithm>
 
 #include "gaml/src/yaml.h"
 #include "util/mapProjection.h"
@@ -105,8 +106,12 @@ static std::string wayptDetailStr(double distm, double alt, const std::string& d
   std::string s = MapsApp::distKmToStr(distm/1000);
   if(alt > 0)
     s.append(" | ").append(MapsApp::elevToStr(alt));
-  if(!desc.empty())
+  if(!desc.empty()) {
+    size_t n0 = s.size();
     s.append(u8" \u2022 ").append(desc);  //u8" \u2022 " -- filled circle
+    // note may have several lines (multi-line edit), list item shows one
+    std::replace(s.begin() + n0, s.end(), '\n', ' ');
+  }
   return s;
 }
 
@@ -294,6 +299,7 @@ void RouteEditor::editWaypoint(GpxFile* track, const Waypoint& wpt, std::functio
   std::string uid = wpt.uid;
   auto titleEdit = createTitledTextEdit("Name");
   auto noteEdit = createTitledTextEdit("Note");
+  noteEdit->setMultiline(3, 8);  // before setText()
   titleEdit->setText(wpt.name.c_str());
   noteEdit->setText(wpt.desc.c_str());
 

@@ -4,6 +4,7 @@
 #include "util.h"
 #include "util/yamlPath.h"
 #include "exif.h"
+#include <algorithm>
 
 #include "ugui/svggui.h"
 #include "ugui/widgets.h"
@@ -341,7 +342,10 @@ void MapsBookmarks::populateBkmks(int list_id, bool createUI)
     if(createUI) {
       // We allow empty name for marker to have marker w/o text on map, but need some text for list item
       const char* itemname = namestr.empty() ? "Untitled" : namestr.c_str();
-      Button* item = createListItem(MapsApp::uiIcon("pin"), itemname, notestr);
+      // note may have several lines (multi-line edit), list item shows one
+      std::string noteline(notestr ? notestr : "");
+      std::replace(noteline.begin(), noteline.end(), '\n', ' ');
+      Button* item = createListItem(MapsApp::uiIcon("pin"), itemname, noteline.c_str());
       item->onClicked = onPicked;
 
       Button* editBtn = createToolbutton(MapsApp::uiIcon("edit"), "Edit");
@@ -431,6 +435,7 @@ void MapsBookmarks::editBookmark(int rowid, int listid, std::function<void()> ca
   SQLiteStmt(app->bkmkDB, "SELECT title, notes FROM bookmarks WHERE rowid = ?;").bind(rowid).onerow(namestr, notestr);
   auto titleEdit = createTitledTextEdit("Name");
   auto noteEdit = createTitledTextEdit("Note");
+  noteEdit->setMultiline(3, 8);  // before setText()
   titleEdit->setText(namestr.c_str());
   noteEdit->setText(notestr.c_str());
 
