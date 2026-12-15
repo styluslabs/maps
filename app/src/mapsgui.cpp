@@ -1010,7 +1010,7 @@ void MapsGui::createGUI(SDL_Window* sdlWin)
   progressWidget->setMargins(0, 0, 6, 0);
   progressWidget->setVisible(false);
   // debug "Step tile loading": click shows next tile that is ready
-  progressWidget->addHandler([this](SvgGui* gui, SDL_Event* event){
+  progressWidget->addHandler([](SvgGui* gui, SDL_Event* event){
     return event->type == SDL_FINGERDOWN && MapsApp::devHooks && MapsApp::devHooks->releaseTile();
   });
 
