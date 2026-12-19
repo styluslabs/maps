@@ -123,7 +123,9 @@ std::pair<LngLat, LngLat> tileCoveringBounds(LngLat minLngLat, LngLat maxLngLat,
 
 std::string yamlToStr(const YAML::Node& node, int flowLevel, int indent)
 {
-  if(node.IsScalar()) { return node.as<std::string>(); }
+  // multi-line scalars must be quoted: scene updates and JSON parsing of the result fail otherwise (gaml doesn't
+  //  allow newlines in unquoted scalars; only first line of a JS url function was kept); others returned as is
+  if(node.IsScalar() && node.Scalar().find('\n') == std::string::npos) { return node.as<std::string>(); }
   YAML::Writer emitter;
   emitter.flowLevel = flowLevel;
   emitter.indent = indent;
