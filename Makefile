@@ -181,12 +181,22 @@ ifneq ($(IOS),)
 APPDIR = Ascend.app
 INFOPLIST = app/ios/Info.plist
 # version: keep in sync w/ MARKETING_VERSION in Xcode project
-PLISTENV = PRODUCT_BUNDLE_IDENTIFIER=com.styluslabs.maps MARKETING_VERSION=1.4.0 \
+IOS_BUNDLE_ID = com.styluslabs.maps
+PLISTENV = MARKETING_VERSION=1.4.1 \
   CURRENT_PROJECT_VERSION=$(VERSION_CODE) MINIMUM_OS_VERSION=$(IOS_MIN)
 # only git tracked files from assets/ (desktop app writes cache/, config.yaml, etc. there)
 IOSRES_GIT = assets
-ICON1024 = app/ios/maps/Assets.xcassets/AppIcon.appiconset/ios1024.png
+# app icon: no actool on Linux, so app/ios/actool/ has the output of Xcode 16.2 actool (Assets.car - App Store
+#  requires the icon in an asset catalog - and loose PNGs); CFBundleIcons in Info.plist matches its partial.plist.
+#  Regenerate on macOS when the icon changes:
+#  xcrun actool --app-icon AppIcon --compress-pngs --development-region en --target-device iphone
+#   --target-device ipad --minimum-deployment-target 15.0 --platform iphoneos
+#   --product-type com.apple.product-type.application --output-partial-info-plist <out>/partial.plist
+#   --compile <out> app/ios/maps/Assets.xcassets
+IOSRES = app/ios/actool/Assets.car app/ios/actool/AppIcon60x60@2x.png app/ios/actool/AppIcon76x76@2x~ipad.png
 XCENT = app/ios/Dev.app.xcent
+# entitlements for App Store build (make IOS=1 appstore): no get-task-allow, beta-reports-active for TestFlight
+XCENT_DIST = app/ios/AppStore.app.xcent
 FRAMEWORKS = Foundation UIKit CoreGraphics OpenGLES QuartzCore CoreLocation CoreMotion Photos PhotosUI StoreKit
 endif
 
