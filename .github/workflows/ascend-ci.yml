@@ -174,7 +174,7 @@ jobs:
   # unsigned build - to install, re-sign w/ own Apple ID (e.g. AltStore, Sideloadly)
   ios-build:
     if: github.event_name == 'workflow_dispatch' && inputs.ios
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
     - uses: actions/checkout@v4
       with:
@@ -200,9 +200,10 @@ jobs:
         name: ascend-unsigned-ipa
         path: ascend-unsigned.ipa
 
-  # Apple Silicon (arm64) only, like the runner; app is ad-hoc signed (ulib/make/mac.mk), not notarized
+  # Apple Silicon (arm64) only, like the runner (macos-15: pinned rather than macos-latest); app is ad-hoc signed
+  #  (ulib/make/mac.mk), not notarized
   macos-build:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
     - uses: actions/checkout@v4
       with:
