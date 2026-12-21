@@ -357,11 +357,8 @@ std::string PlatformFile::sqliteFileURI(std::string path, const char* params)
   // drive letter path (C:/...) needs leading '/' so it isn't parsed as URI authority
   if(path.size() >= 2 && path[1] == ':') uri.push_back('/');
 #endif
-  for(char c : path) {
-    // '?' and '#' would end path; '%' would be decoded; quote would end SQL string literal
-    if(c == '%' || c == '?' || c == '#' || c == '\'') { uri += fstring("%%%02X", (unsigned char)c); }
-    else uri.push_back(c);
-  }
+  // '?' and '#' would end path; '%' would be decoded; quote would end SQL string literal, so isn't kept
+  uri += Tangram::Url::escapeReservedCharacters(path, "/:!$&()*+,;=@[]");
   if(params && params[0]) { uri.push_back('?'); uri += params; }
   return uri;
 }

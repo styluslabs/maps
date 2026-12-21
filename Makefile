@@ -10,10 +10,18 @@ else
 endif
 
 # don't use backslash in Windows BUILDDIR, breaks make dependencies
+UNAME_S := $(shell uname -s)
 ifneq ($(ANDROID),)
   BUILDDIR ?= build/Android$(BUILDTYPE)
 else ifneq ($(IOS),)
-  BUILDDIR ?= build/Ios$(BUILDTYPE)
+  # on macOS, Xcode project (app/ios/maps.xcodeproj) links build/Release/libascend.a
+  ifeq ($(UNAME_S),Darwin)
+    BUILDDIR ?= build/$(BUILDTYPE)
+  else
+    BUILDDIR ?= build/Ios$(BUILDTYPE)
+  endif
+else ifeq ($(UNAME_S),Darwin)
+  BUILDDIR ?= build/Mac$(BUILDTYPE)
 else
   BUILDDIR ?= build/$(BUILDTYPE)
 endif
@@ -34,6 +42,9 @@ DEFS += LOG_LEVEL=$(LOG_LEVEL)
 #  .github/rbtlog recipe
 RELEASE_TAGS = v* alpha* beta*
 include deps/ulib/make/version.mk
+# app version for iOS and macOS bundles (CFBundleShortVersionString): keep in sync w/ MARKETING_VERSION in Xcode
+#  project
+MARKETING_VERSION = 1.4.1
 ## common modules
 include tangram-es/core/module.mk
 include module.mk
@@ -153,8 +164,8 @@ LIBS = android atomic GLESv3 EGL log z jnigraphics
 
 include deps/ulib/make/android.mk
 
-else ifneq ($(IOS)$(filter Darwin,$(shell uname -s)),)
-# iOS: on macOS, make builds lib (`make lib`) and Xcode (app/ios/maps.xcodeproj) builds the app; on Linux,
+else ifneq ($(IOS),)
+# iOS: on macOS, make builds lib (`make IOS=1 lib`) and Xcode (app/ios/maps.xcodeproj) builds the app; on Linux,
 #  `make IOS=1` cross builds the app and `make IOS=1 deploy` installs on USB connected device - see deps/ulib/make/ios.mk
 
 MODULE_BASE := .
@@ -180,9 +191,8 @@ ifneq ($(IOS),)
 #  deps/ugui/platforms/iosApp.mm
 APPDIR = Ascend.app
 INFOPLIST = app/ios/Info.plist
-# version: keep in sync w/ MARKETING_VERSION in Xcode project
 IOS_BUNDLE_ID = com.styluslabs.maps
-PLISTENV = MARKETING_VERSION=1.4.1 \
+PLISTENV = MARKETING_VERSION=$(MARKETING_VERSION) \
   CURRENT_PROJECT_VERSION=$(VERSION_CODE) MINIMUM_OS_VERSION=$(IOS_MIN)
 # only git tracked files from assets/ (desktop app writes cache/, config.yaml, etc. there)
 IOSRES_GIT = assets
@@ -201,6 +211,84 @@ FRAMEWORKS = Foundation UIKit CoreGraphics OpenGLES QuartzCore CoreLocation Core
 endif
 
 include deps/ulib/make/ios.mk
+
+else ifeq ($(UNAME_S),Darwin)
+# macOS: `make` builds app bundle build/Mac<Release|Debug>/Ascend.app, `make dmg` the disk image (see
+#  deps/ulib/make/mac.mk); platform layer is deps/ugui/platforms/macmain.mm (main() is there)
+
+MODULE_BASE := .
+
+MODULE_SOURCES += \
+  deps/ugui/platforms/macmain.mm \
+  app/mac/macapp.mm \
+  tangram-es/platforms/osx/src/osxPlatform.mm \
+  tangram-es/platforms/common/appleAllowedFonts.mm \
+  tangram-es/platforms/common/platform_gl.cpp \
+  tangram-es/platforms/common/urlClient.cpp \
+  deps/nfd/src/nfd_cocoa.m
+
+# UI automation (`ascend --automation <path>`, see app/src/automation.cpp): dev builds only, as Linux
+AUTOMATION ?= 1
+ifneq ($(PACKAGE_BUILD),)
+  AUTOMATION = 0
+endif
+ifneq ($(AUTOMATION),0)
+  MODULE_SOURCES += app/src/automation.cpp deps/ugui/uidriver.cpp
+  DEFS += TANGRAM_LABEL_TEXT
+endif
+PACKAGE_CHECK = if grep -q "UI automation: reading commands" $(TGT); then echo "error: $(TGT) includes UI automation"; exit 1; fi
+
+MODULE_INC_PUBLIC = tangram-es/platforms/osx/src
+MODULE_INC_PRIVATE = app/include tangram-es/platforms/common deps/nfd/src/include deps deps/nanovgXC
+MODULE_DEFS_PRIVATE = SVGGUI_NO_SDL
+
+include $(ADD_MODULE)
+
+# nfd_cocoa.m uses manual reference counting
+$(OBJDIR)/$(MODULE_BASE)/deps/nfd/src/nfd_cocoa.$(OBJEXT): OBJCFLAGS += -fno-objc-arc
+
+DEFS += TANGRAM_OSX GL_SILENCE_DEPRECATION
+MACOS_MIN = 11.0
+FRAMEWORKS = Cocoa OpenGL QuartzCore CoreText CoreLocation UniformTypeIdentifiers
+LIBS = -lcurl -lz
+
+# app bundle
+APPDIR = Ascend.app
+INFOPLIST = app/mac/Info.plist
+PLISTENV = BUNDLE_ID=com.styluslabs.mapsmac MARKETING_VERSION=$(MARKETING_VERSION) \
+  CURRENT_PROJECT_VERSION=$(VERSION_CODE) MINIMUM_OS_VERSION=$(MACOS_MIN)
+# app icon (.icns, iconset folder is left in build dir): app/mac/AppIcon.svg (assets/shared/icons/app-icon.svg on
+#  macOS style tile) rendered at each size by usvgrender (host tool built by deps/usvg/Makefile), then iconutil
+#  makes .icns
+MACICON = $(BUILDDIR)/Ascend.icns
+MACICON_SVG = app/mac/AppIcon.svg
+MACICON_DEPS = $(MACICON_SVG) assets/shared/icons/app-icon.svg
+USVGRENDER_DIR = $(abspath $(BUILDDIR))/usvgrender
+USVGRENDER = $(USVGRENDER_DIR)/usvgrender
+DISTRES = \
+  assets/config.default.yaml \
+  assets/mapsources.default.yaml \
+  assets/plugins \
+  assets/res \
+  assets/scenes \
+  assets/shared \
+  $(MACICON)
+
+# usvg's Makefile tracks the tool's dependencies; order-only, so icon is only rendered again when SVGs change
+.PHONY: usvgrender
+usvgrender:
+	$(MAKE) --no-print-directory -C deps/usvg BUILDDIR=$(USVGRENDER_DIR) STB_DIR=../../tangram-es/core/deps/stb
+
+$(MACICON): $(MACICON_DEPS) | usvgrender
+	mkdir -p $(BUILDDIR)/Ascend.iconset
+	for s in 16 32 128 256 512; do \
+	  $(USVGRENDER) --out $(BUILDDIR)/Ascend.iconset/icon_$${s}x$${s}.png --size $$s $(MACICON_SVG) > /dev/null && \
+	  $(USVGRENDER) --out $(BUILDDIR)/Ascend.iconset/icon_$${s}x$${s}@2x.png --size $$((s*2)) $(MACICON_SVG) > /dev/null \
+	  || exit 1; \
+	done
+	iconutil -c icns -o $@ $(BUILDDIR)/Ascend.iconset
+
+include deps/ulib/make/mac.mk
 
 else
 # Linux

@@ -34,7 +34,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#ifdef __GLIBC__
 #include <malloc.h>  // malloc_trim()
+#endif
 #include <cstring>
 #include <sys/stat.h>
 #include <unistd.h>  // symlink()
@@ -44,8 +46,12 @@
 #include <mutex>
 #include "log.h"
 #include "gl.h"  // Tangram::GL::bindFramebuffer
+#if PLATFORM_OSX
+#include <OpenGL/gl3.h>  // glReadPixels, etc. for screenshots
+#else
 #include <GL/gl.h>  // glReadPixels, etc. for screenshots
 #include <GL/glext.h>
+#endif
 #include "stb_image_write.h"  // for screenshots
 
 extern PlatformWindow* platformWin;  // in appmain.cpp

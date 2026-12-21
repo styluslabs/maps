@@ -179,7 +179,7 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    # Xcode pre-build phase runs `cd $HOME/maps && make DEBUG=0 lib`
+    # Xcode pre-build phase runs `cd $HOME/maps && make IOS=1 DEBUG=0 lib`
     - name: Link checkout at $HOME/maps
       run: ln -s "$GITHUB_WORKSPACE" "$HOME/maps"
     - name: Build (unsigned)
@@ -199,6 +199,22 @@ jobs:
       with:
         name: ascend-unsigned-ipa
         path: ascend-unsigned.ipa
+
+  # Apple Silicon (arm64) only, like the runner; app is ad-hoc signed (ulib/make/mac.mk), not notarized
+  macos-build:
+    runs-on: macos-14
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+        fetch-depth: 0
+    - name: Build DMG
+      run: make dmg -j3
+    - name: Upload release DMG
+      uses: actions/upload-artifact@v4
+      with:
+        name: release-macos-dmg
+        path: build/MacRelease/*.dmg
 
   windows-build:
     runs-on: windows-2022
@@ -286,7 +302,7 @@ jobs:
   #  finished after it).  The tag is pushed w/ GITHUB_TOKEN, which starts no workflow.
   nightly:
     name: Nightly release
-    needs: [linux-build, android-build, windows-build]
+    needs: [linux-build, android-build, windows-build, macos-build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
@@ -315,6 +331,7 @@ jobs:
         cp artifacts/release-linux-tgz/*.tar.gz release-assets/ascend-linux-x86_64.tar.gz
         cp artifacts/app-release-apk/app-release.apk release-assets/ascend-android.apk
         cp artifacts/release-win64-zip/*.zip release-assets/ascend-win64.zip
+        cp artifacts/release-macos-dmg/*.dmg release-assets/ascend-macos-arm64.dmg
         git tag -f nightly "$GITHUB_SHA"
         git push -f origin refs/tags/nightly
         notes="Development build from master at ${GITHUB_SHA:0:8} ($(git log -1 --format=%cs "$GITHUB_SHA")), version $(git describe --tags --match 'v*' "$GITHUB_SHA"): $(git log -1 --format=%s "$GITHUB_SHA" | cut -c1-300)
@@ -327,6 +344,9 @@ jobs:
           want to keep, e.g. bookmarks and tracks)
         - Windows (x64): unzip and run Ascend/ascend.exe; it isn't signed, so Windows SmartScreen may ask for
           confirmation (More info, Run anyway)
+        - macOS (Apple Silicon, macOS 11+): open ascend-macos-arm64.dmg and drag Ascend to Applications; it isn't
+          notarized, so the first time you open it macOS refuses: choose Done, then Open Anyway in System Settings >
+          Privacy & Security (or run: xattr -dr com.apple.quarantine /Applications/Ascend.app)
         - iOS: not built yet"
         if gh release view nightly > /dev/null 2>&1; then
           gh release edit nightly --prerelease --title "Nightly" --notes "$notes"

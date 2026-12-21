@@ -1,7 +1,7 @@
 // appMain() (shared by all platforms) and per-platform startup (initConfig(), appStarted()), platform event
-//  handling and app thread tasks (MapsApp::sdlEvent(), runOnMainThread()), desktop (Linux and Windows) MapsApp
-//  hooks and file dialogs, and mobile save file dialog; platform layers are in ugui/platforms/, other MapsApp
-//  hooks in app/<platform>/
+//  handling and app thread tasks (MapsApp::sdlEvent(), runOnMainThread()), desktop (Linux, Windows, and macOS)
+//  MapsApp hooks and file dialogs, and mobile save file dialog; platform layers are in ugui/platforms/, other
+//  MapsApp hooks in app/<platform>/
 #include "mapsapp.h"
 #include "automation.h"
 #include "util.h"
@@ -19,8 +19,13 @@
 #include <climits>  // INT_MIN
 #if PLATFORM_WIN
 #include "windowsPlatform.h"
+#elif PLATFORM_OSX
+#include <unistd.h>  // symlink()
+#include <sys/stat.h>  // lstat()
+#include "osxPlatform.h"
 #else
 #include <unistd.h>  // symlink()
+#include <sys/stat.h>  // lstat()
 #include "linuxPlatform.h"
 #endif
 #endif
@@ -79,13 +84,14 @@ static void appEventHandler(SDL_Event* event)
 }
 
 #if PLATFORM_DESKTOP
-// Desktop (Linux and Windows): MapsApp hooks and file dialogs; command line, config, config folder (Linux), and
-//  window position are handled in initConfig(), keyboard shortcuts in appStarted(); Windows location (Location
-//  API) is in app/windows/winapp.cpp
+// Desktop (Linux, Windows, and macOS): MapsApp hooks and file dialogs; command line, config, config folder
+//  (Linux and macOS), and window position are handled in initConfig(), keyboard shortcuts in appStarted();
+//  Windows location (Location API) is in app/windows/winapp.cpp, macOS location (Core Location) in
+//  app/mac/macapp.mm
 
 static std::string automationPath;
 
-#if PLATFORM_LINUX
+#if PLATFORM_LINUX || PLATFORM_OSX
 // resources linked into config folder (and test folder, see automation.cpp); hardcoding resources to symlink is
 //  obviously not ideal...
 extern const std::vector<const char*> linkedResources =
@@ -189,28 +195,41 @@ static bool initConfig(int argc, char* argv[], PlatformConfig& cfg)
     PLATFORM_LOG("UI automation not included in this build\n");
     automationPath.clear();
   }
-  // base folder w/ resources: working dir, else exe folder, else ../../assets/ relative to exe folder
+  // base folder w/ resources: working dir, else exe folder, else ../../assets/ relative to exe folder (macOS:
+  //  else ../Resources/ relative to exe folder, i.e., app bundle Contents/Resources/)
   MapsApp::baseDir = canonicalPath("./");
   if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists()) {
-    if(argc > 0)
-      MapsApp::baseDir = canonicalPath(FSPath(argv[0]).parentPath());
+    std::string exeDir = argc > 0 ? canonicalPath(FSPath(argv[0]).parentPath()) : MapsApp::baseDir;
+    MapsApp::baseDir = exeDir;
+#if PLATFORM_OSX
     if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists())
-      MapsApp::baseDir = canonicalPath(FSPath(MapsApp::baseDir, "../../assets/"));
+      MapsApp::baseDir = canonicalPath(FSPath(exeDir, "../Resources/"));
+#endif
+    if(!FSPath(MapsApp::baseDir, "config.default.yaml").exists())
+      MapsApp::baseDir = canonicalPath(FSPath(exeDir, "../../assets/"));
   }
   // test mode (w/ --automation): private test folder as base folder (automation.cpp)
   if(!automationPath.empty() && !MapsApp::devHooks->initTestDir(testDir, testCache)) { return false; }
-#if PLATFORM_LINUX
-  // config folder $XDG_CONFIG_HOME/Ascend/ (default ~/.config/Ascend/) w/ links to resources, unless test mode or
-  //  config.yaml exists in base folder
+#if PLATFORM_LINUX || PLATFORM_OSX
+  // config folder w/ links to resources, unless test mode or config.yaml exists in base folder: Linux:
+  //  $XDG_CONFIG_HOME/Ascend/ (default ~/.config/Ascend/); macOS: ~/Library/Application Support/Ascend/ (app
+  //  bundle is read-only)
   if(automationPath.empty() && !FSPath(MapsApp::baseDir, "config.yaml").exists()) {
-    const char* xdgcfg = getenv("XDG_CONFIG_HOME");
     const char* home = getenv("HOME");
+#if PLATFORM_OSX
+    FSPath cfgdir(home && home[0] ? FSPath(home, "Library/Application Support/Ascend/").path : "");
+#else
+    const char* xdgcfg = getenv("XDG_CONFIG_HOME");
     FSPath cfgdir(xdgcfg && xdgcfg[0] == '/' ? FSPath(xdgcfg, "Ascend/").path :  // must be absolute per spec
         home && home[0] ? FSPath(home, ".config/Ascend/").path : "");
+#endif
     bool ok = !cfgdir.isEmpty() && createPath(cfgdir);
     if(ok && !cfgdir.child("config.default.yaml").exists()) {
       FSPath base(MapsApp::baseDir);
       for(const char* l : linkedResources) {
+        // replace dangling link (e.g. app was moved)
+        struct stat st;
+        if(lstat(cfgdir.child(l).c_str(), &st) == 0 && S_ISLNK(st.st_mode)) { unlink(cfgdir.child(l).c_str()); }
         if(symlink(base.child(l).c_str(), cfgdir.child(l).c_str()) != 0) { ok = false; break; }  // abort on error
       }
     }
@@ -260,6 +279,8 @@ static bool initConfig(int argc, char* argv[], PlatformConfig& cfg)
   urlOptions.maxHttpVersion = MapsApp::cfg()["storage"]["http_version"].as<uint32_t>(urlOptions.maxHttpVersion);
 #if PLATFORM_WIN
   MapsApp::platform = new Tangram::WindowsPlatform(urlOptions);
+#elif PLATFORM_OSX
+  MapsApp::platform = new Tangram::OSXPlatform(urlOptions);
 #else
   MapsApp::platform = new Tangram::LinuxPlatform(urlOptions);
 #endif

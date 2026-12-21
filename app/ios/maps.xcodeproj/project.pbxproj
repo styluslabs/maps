@@ -205,7 +205,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\n(cd $HOME/maps && make DEBUG=0 lib)\n";
+			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\n(cd $HOME/maps && make IOS=1 DEBUG=0 lib)\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
